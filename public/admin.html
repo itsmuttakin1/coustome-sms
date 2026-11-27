@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard — Custom SMS Gateway</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Hind Siliguri', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+    <!-- Login View -->
+    <div id="loginView" class="min-h-screen flex items-center justify-center p-4">
+        <div class="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+            <div class="bg-gradient-to-r from-indigo-600 to-cyan-600 px-6 py-5">
+                <h1 class="text-xl font-bold text-white">Admin Panel Login</h1>
+                <p class="text-xs text-indigo-100 mt-0.5">Railway ENV এর ADMIN_PASSWORD দিয়ে লগইন করুন</p>
+            </div>
+            <form id="loginForm" class="p-6 space-y-4">
+                <div id="envMissingAlert" class="hidden p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs leading-relaxed">
+                    <strong>ADMIN_PASSWORD সেট করা নেই!</strong><br>
+                    Railway Dashboard → Variables এ গিয়ে <code class="bg-slate-950 px-1.5 py-0.5 rounded">ADMIN_PASSWORD</code> যোগ করুন, তারপর রিস্টার্ট করুন।
+                </div>
+                <div id="loginError" class="hidden p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs"></div>
+                <div>
+                    <label for="adminPasswordInput" class="block text-sm font-medium text-slate-300 mb-1.5">Admin Password</label>
+                    <input
+                        type="password"
+                        id="adminPasswordInput"
+                        placeholder="Enter ADMIN_PASSWORD..."
+                        required
+                        class="w-full px-3.5 py-3 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                </div>
+                <button type="submit" id="loginBtn" class="w-full py-3 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl transition cursor-pointer">
+                    Unlock Dashboard
+                </button>
+                <div class="text-center">
+                    <a href="/" class="text-xs text-slate-400 hover:text-slate-200">← Back to SMS Sender</a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Dashboard View -->
+    <div id="dashboardView" class="hidden max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+
+        <!-- Top Navbar -->
+        <header class="flex flex-wrap items-center justify-between gap-4 bg-slate-900/90 border border-slate-800 rounded-2xl px-5 py-4">
+            <div class="flex items-center gap-3">
+                <div class="bg-indigo-600/20 border border-indigo-500/30 p-2.5 rounded-xl text-indigo-400">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-white">SMS Gateway Live Admin</h1>
+                    <p class="text-xs text-slate-400">Multi-API Health, Success Rate, Dead Alerts &amp; Client API Keys</p>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+                <span id="liveStreamBadge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                    LIVE
+                </span>
+                <select id="routingModeSelect" class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                    <option value="failover">Routing: Auto Failover</option>
+                    <option value="round_robin">Routing: Round Robin</option>
+                </select>
+                <button id="checkAllBtn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer">
+                    Check All APIs
+                </button>
+                <a href="/" class="px-3 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/30 text-xs font-medium text-indigo-300 transition">
+                    Test Sender
+                </a>
+                <button id="logoutBtn" type="button" class="px-3 py-1.5 rounded-xl bg-rose-600/15 hover:bg-rose-600/25 border border-rose-500/30 text-xs font-medium text-rose-300 transition cursor-pointer">
+                    Logout
+                </button>
+            </div>
+        </header>
+
+        <!-- Dead API Alert Banner -->
+        <div id="deadAlertBanner" class="hidden bg-rose-950/60 border border-rose-500/50 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-start gap-3">
+                <span class="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-rose-500/20 text-rose-400 font-bold">!</span>
+                <div>
+                    <h2 class="text-sm font-bold text-rose-200">DEAD API DETECTED (নিচের API কাজ করছে না)</h2>
+                    <div id="deadAlertList" class="mt-1 space-y-1 text-xs text-rose-300"></div>
+                </div>
+            </div>
+            <button id="reviveAllBtn" type="button" class="shrink-0 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white transition cursor-pointer">
+                Re-check Dead APIs
+            </button>
+        </div>
+
+        <!-- KPI Summary Cards -->
+        <section class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                <p class="text-xs text-slate-400">Success Rate</p>
+                <p id="kpiSuccessRate" class="text-2xl font-bold text-emerald-400 mt-1">100%</p>
+                <div class="w-full h-1.5 bg-slate-800 rounded-full mt-2 overflow-hidden">
+                    <div id="kpiSuccessBar" class="h-full bg-emerald-500 transition-all duration-300" style="width: 100%"></div>
+                </div>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                <p class="text-xs text-slate-400">Total SMS Sent</p>
+                <p id="kpiTotalSuccess" class="text-2xl font-bold text-white mt-1">0</p>
+                <p id="kpiTotalRequests" class="text-[11px] text-slate-500 mt-1">0 total requests</p>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                <p class="text-xs text-slate-400">Failed SMS</p>
+                <p id="kpiTotalFailed" class="text-2xl font-bold text-rose-400 mt-1">0</p>
+                <p class="text-[11px] text-slate-500 mt-1">Auto-failover protected</p>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4">
+                <p class="text-xs text-slate-400">Upstream APIs</p>
+                <p id="kpiApisHealth" class="text-2xl font-bold text-cyan-400 mt-1">0 / 0</p>
+                <p id="kpiDeadCount" class="text-[11px] text-slate-500 mt-1">0 dead</p>
+            </div>
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 col-span-2 lg:col-span-1">
+                <p class="text-xs text-slate-400">Site API Keys</p>
+                <p id="kpiActiveKeys" class="text-2xl font-bold text-indigo-400 mt-1">0</p>
+                <p id="kpiTotalKeys" class="text-[11px] text-slate-500 mt-1">0 total created</p>
+            </div>
+        </section>
+
+        <!-- Last SMS Sent Spotlight -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-bold text-white flex items-center gap-2">
+                    <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+                    Last SMS Sent (সর্বশেষ পাঠানো মেসেজ)
+                </h2>
+                <span id="lastSmsTime" class="text-xs text-slate-400 font-mono">—</span>
+            </div>
+            <div id="lastSmsEmpty" class="text-xs text-slate-500 py-3">এখনো কোনো SMS পাঠানো হয়নি।</div>
+            <div id="lastSmsCard" class="hidden grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-950 border border-slate-800 rounded-xl p-4 text-xs">
+                <div>
+                    <span class="text-slate-500 block">Recipient</span>
+                    <span id="lastSmsNum" class="font-mono font-semibold text-white text-sm"></span>
+                    <span id="lastSmsStatusBadge" class="inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-semibold"></span>
+                </div>
+                <div class="md:col-span-2">
+                    <span class="text-slate-500 block">Message</span>
+                    <p id="lastSmsMsg" class="text-slate-200 mt-0.5 break-words"></p>
+                    <p id="lastSmsError" class="text-rose-400 mt-1 hidden"></p>
+                </div>
+                <div>
+                    <span class="text-slate-500 block">Provider &amp; Site Key</span>
+                    <span id="lastSmsProvider" class="text-cyan-300 font-medium block mt-0.5"></span>
+                    <span id="lastSmsClientKey" class="text-slate-400 block"></span>
+                    <span id="lastSmsLatency" class="text-slate-500 font-mono block"></span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Upstream APIs Status & Management -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-bold text-white">Upstream SMS APIs (ENV + Custom)</h2>
+                    <p class="text-xs text-slate-400">প্রতিটি API এর লাইভ হেলথ, Success Rate ও Dead স্ট্যাটাস</p>
+                </div>
+                <button id="toggleAddProviderBtn" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition cursor-pointer">
+                    + Add Extra API
+                </button>
+            </div>
+
+            <!-- Add Extra Upstream Provider Form -->
+            <form id="addProviderForm" class="hidden bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-slate-400 mb-1">Provider Name *</label>
+                        <input type="text" id="provName" placeholder="e.g. BulkSMS BD" required class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white">
+                    </div>
+                    <div class="sm:col-span-2">
+                        <label class="block text-slate-400 mb-1">Endpoint URL *</label>
+                        <input type="url" id="provUrl" placeholder="https://example.com/api/send" required class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div>
+                        <label class="block text-slate-400 mb-1">API Key / Token</label>
+                        <input type="text" id="provKey" placeholder="secret..." class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono">
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 mb-1">Method</label>
+                        <select id="provMethod" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white">
+                            <option value="GET_QUERY">GET_QUERY</option>
+                            <option value="POST_JSON">POST_JSON</option>
+                            <option value="POST_FORM">POST_FORM</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 mb-1">Auth Placement</label>
+                        <select id="provAuth" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white">
+                            <option value="BOTH_HEADERS">BOTH_HEADERS</option>
+                            <option value="BEARER">BEARER</option>
+                            <option value="X_API_KEY">X_API_KEY</option>
+                            <option value="QUERY_AND_HEADERS">QUERY_AND_HEADERS</option>
+                            <option value="QUERY_ONLY">QUERY_ONLY</option>
+                            <option value="NONE">NONE</option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                        <div>
+                            <label class="block text-slate-400 mb-1">Num Param</label>
+                            <input type="text" id="provPhoneParam" value="num" class="w-full px-2.5 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono">
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 mb-1">Msg Param</label>
+                            <input type="text" id="provMsgParam" value="msg" class="w-full px-2.5 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono">
+                        </div>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2">
+                    <button type="button" id="cancelAddProviderBtn" class="px-3 py-2 rounded-lg bg-slate-800 text-slate-300 cursor-pointer">Cancel</button>
+                    <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer">Save Provider</button>
+                </div>
+            </form>
+
+            <div id="providersGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+        </section>
+
+        <!-- Create & Manage Client API Keys -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+            <div>
+                <h2 class="text-base font-bold text-white">Create API Key for Your Sites (সাইটের জন্য API তৈরি করুন)</h2>
+                <p class="text-xs text-slate-400">Expiry, Quota, Rate Limit দিয়ে আলাদা আলাদা ওয়েবসাইটের জন্য API Key বানান</p>
+            </div>
+
+            <form id="createKeyForm" class="bg-slate-950 border border-slate-800 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
+                <div>
+                    <label class="block text-slate-400 mb-1">Key Name / Site *</label>
+                    <input type="text" id="keyName" placeholder="e.g. My Shop OTP" required class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white">
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Website URL / Tag</label>
+                    <input type="text" id="keySite" placeholder="https://mysite.com" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white">
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Expiry Duration</label>
+                    <select id="keyExpiryPreset" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white">
+                        <option value="never">Never Expires</option>
+                        <option value="1h">1 Hour</option>
+                        <option value="24h">24 Hours (1 Day)</option>
+                        <option value="7d" selected>7 Days</option>
+                        <option value="30d">30 Days</option>
+                        <option value="90d">90 Days</option>
+                        <option value="365d">1 Year</option>
+                        <option value="custom">Custom Date &amp; Time</option>
+                    </select>
+                    <input type="datetime-local" id="keyCustomExpiry" class="hidden mt-2 w-full px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white">
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Max SMS Quota</label>
+                    <input type="number" id="keyQuota" min="1" placeholder="Unlimited" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white">
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Rate Limit (/min)</label>
+                    <input type="number" id="keyRateLimit" min="1" placeholder="Unlimited" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white">
+                </div>
+                <div>
+                    <label class="block text-slate-400 mb-1">Custom Key (Optional)</label>
+                    <input type="text" id="keyCustomValue" placeholder="Auto-generate" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white font-mono">
+                </div>
+                <div class="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <div class="flex items-center gap-2">
+                        <label class="text-slate-400">Pin Provider:</label>
+                        <select id="keyProviderPin" class="px-2.5 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white">
+                            <option value="">Auto (All APIs + Failover)</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold transition cursor-pointer">
+                        + Create API Key
+                    </button>
+                </div>
+            </form>
+
+            <!-- Client Keys Table -->
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead>
+                        <tr class="border-b border-slate-800 text-slate-400 uppercase text-[11px]">
+                            <th class="py-2.5 px-3">Name / Site</th>
+                            <th class="py-2.5 px-3">API Key</th>
+                            <th class="py-2.5 px-3">Status</th>
+                            <th class="py-2.5 px-3">Expiry</th>
+                            <th class="py-2.5 px-3">Usage / Quota</th>
+                            <th class="py-2.5 px-3 text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="keysTableBody" class="divide-y divide-slate-800/70"></tbody>
+                </table>
+                <div id="keysEmpty" class="hidden text-center text-xs text-slate-500 py-6">
+                    এখনো কোনো Site API Key তৈরি করা হয়নি। উপরের ফর্ম থেকে তৈরি করুন।
+                </div>
+            </div>
+        </section>
+
+        <!-- Recent SMS Logs -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-base font-bold text-white">Live SMS Logs</h2>
+                    <p class="text-xs text-slate-400">সর্বশেষ ১০০টি SMS রিকোয়েস্টের লাইভ লগ</p>
+                </div>
+                <button id="clearLogsBtn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 cursor-pointer">
+                    Clear Logs
+                </button>
+            </div>
+            <div class="overflow-x-auto max-h-96 overflow-y-auto">
+                <table class="w-full text-left border-collapse text-xs">
+                    <thead class="sticky top-0 bg-slate-900">
+                        <tr class="border-b border-slate-800 text-slate-400 uppercase text-[11px]">
+                            <th class="py-2.5 px-3">Time</th>
+                            <th class="py-2.5 px-3">Phone</th>
+                            <th class="py-2.5 px-3">Message</th>
+                            <th class="py-2.5 px-3">Provider</th>
+                            <th class="py-2.5 px-3">Site Key</th>
+                            <th class="py-2.5 px-3">Status</th>
+                            <th class="py-2.5 px-3">Latency</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logsTableBody" class="divide-y divide-slate-800/70"></tbody>
+                </table>
+                <div id="logsEmpty" class="hidden text-center text-xs text-slate-500 py-6">No SMS activity yet.</div>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        let eventSource = null;
+        let currentDashboard = null;
+        const revealedKeys = new Set();
+
+        const loginView = document.getElementById('loginView');
+        const dashboardView = document.getElementById('dashboardView');
+        const loginForm = document.getElementById('loginForm');
+        const loginError = document.getElementById('loginError');
+        const envMissingAlert = document.getElementById('envMissingAlert');
+
+        function escapeHtml(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function formatTime(iso) {
+            if (!iso) return '—';
+            const d = new Date(iso);
+            if (Number.isNaN(d.getTime())) return '—';
+            return d.toLocaleString();
+        }
+
+        function maskKey(k) {
+            if (!k) return '—';
+            if (k.length <= 10) return `${k.slice(0, 3)}****`;
+            return `${k.slice(0, 8)}...${k.slice(-4)}`;
+        }
+
+        async function apiFetch(url, options = {}) {
+            const res = await fetch(url, {
+                ...options,
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(options.headers || {}),
+                },
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.status === 401 && !url.includes('/login')) {
+                showLogin();
+                throw new Error('Session expired');
+            }
+            return { res, data };
+        }
+
+        function showLogin() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+            }
+            dashboardView.classList.add('hidden');
+            loginView.classList.remove('hidden');
+        }
+
+        function showDashboard() {
+            loginView.classList.add('hidden');
+            dashboardView.classList.remove('hidden');
+            fetchDashboard();
+            connectLiveStream();
+        }
+
+        async function checkAuth() {
+            const { data } = await apiFetch('/api/admin/status');
+            if (!data.configured) {
+                envMissingAlert.classList.remove('hidden');
+            }
+            if (data.authenticated) {
+                showDashboard();
+            } else {
+                showLogin();
+            }
+        }
+
+        loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            loginError.classList.add('hidden');
+            const password = document.getElementById('adminPasswordInput').value;
+            const { res, data } = await apiFetch('/api/admin/login', {
+                method: 'POST',
+                body: JSON.stringify({ password }),
+            });
+            if (!res.ok) {
+                loginError.textContent = data.error || 'Login failed';
+                loginError.classList.remove('hidden');
+                return;
+            }
+            document.getElementById('adminPasswordInput').value = '';
+            showDashboard();
+        });
+
+        document.getElementById('logoutBtn').addEventListener('click', async () => {
+            await apiFetch('/api/admin/logout', { method: 'POST' });
+            showLogin();
+        });
+
+        async function fetchDashboard() {
+            try {
+                const { data } = await apiFetch('/api/admin/dashboard');
+                if (data && data.summary) {
+                    renderDashboard(data);
+                }
+            } catch {
+                // Handled by apiFetch
+            }
+        }
+
+        function connectLiveStream() {
+            if (eventSource) eventSource.close();
+            eventSource = new EventSource('/api/admin/stream');
+            const badge = document.getElementById('liveStreamBadge');
+
+            eventSource.addEventListener('update', (ev) => {
+                try {
+                    const payload = JSON.parse(ev.data);
+                    if (payload.dashboard) {
+                        renderDashboard(payload.dashboard);
+                    }
+                    badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span> LIVE';
+                } catch {
+                    // ignore
+                }
+            });
+
+            eventSource.onerror = () => {
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-amber-400"></span> RECONNECTING';
+            };
+        }
+
+        function renderDashboard(data) {
+            currentDashboard = data;
+            const { summary, deadAlerts, providers, recentLogs, clientKeys, routingMode } = data;
+
+            document.getElementById('routingModeSelect').value = routingMode || 'failover';
+
+            // KPIs
+            document.getElementById('kpiSuccessRate').textContent = `${summary.successRate}%`;
+            document.getElementById('kpiSuccessBar').style.width = `${summary.successRate}%`;
+            document.getElementById('kpiTotalSuccess').textContent = summary.totalSuccess;
+            document.getElementById('kpiTotalRequests').textContent = `${summary.totalRequests} total requests`;
+            document.getElementById('kpiTotalFailed').textContent = summary.totalFailed;
+            document.getElementById('kpiApisHealth').textContent = `${summary.aliveProvidersCount} / ${summary.totalProvidersCount}`;
+            document.getElementById('kpiDeadCount').textContent = `${summary.deadProvidersCount} dead`;
+            document.getElementById('kpiActiveKeys').textContent = summary.activeKeysCount;
+            document.getElementById('kpiTotalKeys').textContent = `${summary.totalKeysCount} total created`;
+
+            // Dead Alert Banner
+            const banner = document.getElementById('deadAlertBanner');
+            const deadList = document.getElementById('deadAlertList');
+            if (deadAlerts && deadAlerts.length > 0) {
+                banner.classList.remove('hidden');
+                deadList.innerHTML = deadAlerts
+                    .map(
+                        (d) =>
+                            `<div>• <strong>${escapeHtml(d.name)}</strong> is DEAD — ${escapeHtml(d.lastError || 'Unknown error')} (since ${escapeHtml(formatTime(d.deadSince))})</div>`
+                    )
+                    .join('');
+            } else {
+                banner.classList.add('hidden');
+            }
+
+            // Last SMS Spotlight
+            const last = summary.lastSms;
+            const lastEmpty = document.getElementById('lastSmsEmpty');
+            const lastCard = document.getElementById('lastSmsCard');
+            if (!last) {
+                lastEmpty.classList.remove('hidden');
+                lastCard.classList.add('hidden');
+                document.getElementById('lastSmsTime').textContent = '—';
+            } else {
+                lastEmpty.classList.add('hidden');
+                lastCard.classList.remove('hidden');
+                document.getElementById('lastSmsTime').textContent = formatTime(last.timestamp);
+                document.getElementById('lastSmsNum').textContent = last.num;
+                const badge = document.getElementById('lastSmsStatusBadge');
+                if (last.ok) {
+                    badge.className = 'inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300';
+                    badge.textContent = 'SENT';
+                } else {
+                    badge.className = 'inline-block mt-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-500/20 text-rose-300';
+                    badge.textContent = 'FAILED';
+                }
+                document.getElementById('lastSmsMsg').textContent = last.msg;
+                const errEl = document.getElementById('lastSmsError');
+                if (last.error) {
+                    errEl.textContent = `Error: ${last.error}`;
+                    errEl.classList.remove('hidden');
+                } else {
+                    errEl.classList.add('hidden');
+                }
+                document.getElementById('lastSmsProvider').textContent = `API: ${last.providerName || '—'}`;
+                document.getElementById('lastSmsClientKey').textContent = `Key: ${last.clientKeyName || '—'}`;
+                document.getElementById('lastSmsLatency').textContent = `${last.latencyMs || 0} ms`;
+            }
+
+            // Provider dropdown for key pinning
+            const pinSelect = document.getElementById('keyProviderPin');
+            const prevPin = pinSelect.value;
+            pinSelect.innerHTML = '<option value="">Auto (All APIs + Failover)</option>';
+            for (const p of providers) {
+                const opt = document.createElement('option');
+                opt.value = p.id;
+                opt.textContent = p.name;
+                pinSelect.appendChild(opt);
+            }
+            pinSelect.value = prevPin;
+
+            // Providers Grid
+            const providersGrid = document.getElementById('providersGrid');
+            if (providers.length === 0) {
+                providersGrid.innerHTML =
+                    '<div class="col-span-2 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-4">কোনো Upstream API পাওয়া যায়নি। Railway Variables এ <code>SMS_API_1_URL</code> যোগ করুন অথবা উপরের "+ Add Extra API" বাটন ব্যবহার করুন।</div>';
+            } else {
+                providersGrid.innerHTML = providers
+                    .map((p) => {
+                        let statusChip = '';
+                        let borderCls = 'border-slate-800';
+                        if (p.status === 'dead') {
+                            statusChip = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">DEAD</span>`;
+                            borderCls = 'border-rose-500/60 bg-rose-950/20';
+                        } else if (p.status === 'disabled') {
+                            statusChip = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300">DISABLED</span>`;
+                        } else {
+                            statusChip = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">ALIVE</span>`;
+                        }
+
+                        const sourceBadge =
+                            p.source === 'env'
+                                ? '<span class="px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-semibold">ENV</span>'
+                                : '<span class="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-semibold">ADMIN</span>';
+
+                        return `
+                        <div class="rounded-xl border ${borderCls} bg-slate-950 p-4 space-y-3">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="flex items-center gap-2">
+                                        <h3 class="font-bold text-white text-sm truncate">${escapeHtml(p.name)}</h3>
+                                        ${sourceBadge}
+                                    </div>
+                                    <p class="text-[11px] font-mono text-slate-400 truncate mt-0.5">${escapeHtml(p.url)}</p>
+                                    <p class="text-[11px] font-mono text-slate-500 mt-0.5">Key: ${escapeHtml(p.maskedKey || 'None')} • ${escapeHtml(p.method)}</p>
+                                </div>
+                                ${statusChip}
+                            </div>
+
+                            <div class="grid grid-cols-4 gap-2 text-center bg-slate-900/80 rounded-lg p-2 text-xs">
+                                <div>
+                                    <span class="text-[10px] text-slate-500 block">Rate</span>
+                                    <span class="font-bold text-emerald-400">${p.successRate}%</span>
+                                </div>
+                                <div>
+                                    <span class="text-[10px] text-slate-500 block">Success</span>
+                                    <span class="font-bold text-white">${p.successCount}</span>
+                                </div>
+                                <div>
+                                    <span class="text-[10px] text-slate-500 block">Failed</span>
+                                    <span class="font-bold text-rose-400">${p.failedCount}</span>
+                                </div>
+                                <div>
+                                    <span class="text-[10px] text-slate-500 block">Avg ms</span>
+                                    <span class="font-mono text-slate-300">${p.avgLatencyMs ?? '—'}</span>
+                                </div>
+                            </div>
+
+                            ${
+                                p.lastError
+                                    ? `<div class="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/20 rounded-lg px-2.5 py-1.5 break-words">Last Error: ${escapeHtml(p.lastError)}</div>`
+                                    : ''
+                            }
+
+                            <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                <div class="flex items-center gap-1.5">
+                                    <button onclick="checkProvider('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer">Check</button>
+                                    <button onclick="toggleProvider('${escapeHtml(p.id)}', '${p.status === 'dead' ? 'revive' : 'toggle'}')" class="px-2.5 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-[11px] text-indigo-300 cursor-pointer">
+                                        ${p.status === 'dead' ? 'Revive' : p.enabled ? 'Disable' : 'Enable'}
+                                    </button>
+                                    ${
+                                        p.source === 'admin'
+                                            ? `<button onclick="deleteProvider('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-[11px] text-rose-300 cursor-pointer">Delete</button>`
+                                            : ''
+                                    }
+                                </div>
+                                <span class="text-[10px] text-slate-500">${p.lastCheckedAt ? 'Checked: ' + escapeHtml(formatTime(p.lastCheckedAt)) : 'Not checked yet'}</span>
+                            </div>
+                        </div>`;
+                    })
+                    .join('');
+            }
+
+            // Client Keys Table
+            const keysBody = document.getElementById('keysTableBody');
+            const keysEmpty = document.getElementById('keysEmpty');
+            if (!clientKeys || clientKeys.length === 0) {
+                keysBody.innerHTML = '';
+                keysEmpty.classList.remove('hidden');
+            } else {
+                keysEmpty.classList.add('hidden');
+                keysBody.innerHTML = clientKeys
+                    .map((k) => {
+                        const isShown = revealedKeys.has(k.id);
+                        const displayKey = isShown ? k.key : maskKey(k.key);
+                        const statusMap = {
+                            active: 'bg-emerald-500/20 text-emerald-300',
+                            expired: 'bg-rose-500/20 text-rose-300',
+                            paused: 'bg-slate-700 text-slate-300',
+                            quota_full: 'bg-amber-500/20 text-amber-300',
+                        };
+                        const statusCls = statusMap[k.computedStatus] || statusMap.active;
+                        const quotaText = k.maxQuota ? `${k.usedCount || 0} / ${k.maxQuota}` : `${k.usedCount || 0} / ∞`;
+
+                        return `
+                        <tr class="hover:bg-slate-800/30">
+                            <td class="py-3 px-3">
+                                <div class="font-semibold text-white">${escapeHtml(k.name)}</div>
+                                <div class="text-[11px] text-slate-500">${escapeHtml(k.site || 'No site URL')}</div>
+                            </td>
+                            <td class="py-3 px-3 font-mono">
+                                <span class="text-indigo-300">${escapeHtml(displayKey)}</span>
+                                <button onclick="toggleKeyReveal('${escapeHtml(k.id)}')" class="ml-1.5 text-[10px] text-slate-400 hover:text-white underline cursor-pointer">${isShown ? 'Hide' : 'Show'}</button>
+                                <button onclick="copyText('${escapeHtml(k.key)}', this)" class="ml-1.5 text-[10px] text-emerald-400 hover:text-emerald-300 underline cursor-pointer">Copy</button>
+                            </td>
+                            <td class="py-3 px-3">
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${statusCls}">${escapeHtml(k.computedStatus)}</span>
+                            </td>
+                            <td class="py-3 px-3 text-slate-300">
+                                ${k.expiresAt ? escapeHtml(formatTime(k.expiresAt)) : '<span class="text-slate-500">Never</span>'}
+                            </td>
+                            <td class="py-3 px-3 font-mono text-slate-300">
+                                ${escapeHtml(quotaText)}
+                                ${k.failedCount ? `<span class="text-rose-400 ml-1">(${k.failedCount} fail)</span>` : ''}
+                            </td>
+                            <td class="py-3 px-3 text-right space-x-1 whitespace-nowrap">
+                                <button onclick="toggleKeyEnabled('${escapeHtml(k.id)}', ${!k.enabled})" class="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer">
+                                    ${k.enabled ? 'Pause' : 'Enable'}
+                                </button>
+                                <button onclick="extendKeyExpiry('${escapeHtml(k.id)}')" class="px-2 py-1 rounded bg-indigo-600/20 hover:bg-indigo-600/30 text-[11px] text-indigo-300 cursor-pointer">
+                                    +7d
+                                </button>
+                                <button onclick="deleteKey('${escapeHtml(k.id)}')" class="px-2 py-1 rounded bg-rose-600/20 hover:bg-rose-600/30 text-[11px] text-rose-300 cursor-pointer">
+                                    Delete
+                                </button>
+                            </td>
+                        </tr>`;
+                    })
+                    .join('');
+            }
+
+            // Recent Logs Table
+            const logsBody = document.getElementById('logsTableBody');
+            const logsEmpty = document.getElementById('logsEmpty');
+            if (!recentLogs || recentLogs.length === 0) {
+                logsBody.innerHTML = '';
+                logsEmpty.classList.remove('hidden');
+            } else {
+                logsEmpty.classList.add('hidden');
+                logsBody.innerHTML = recentLogs
+                    .map((log) => {
+                        const badge = log.ok
+                            ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300">SENT</span>'
+                            : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300">FAILED</span>';
+                        return `
+                        <tr class="hover:bg-slate-800/30">
+                            <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">${escapeHtml(formatTime(log.timestamp))}</td>
+                            <td class="py-2.5 px-3 font-mono text-white">${escapeHtml(log.num)}</td>
+                            <td class="py-2.5 px-3 text-slate-300 max-w-xs truncate" title="${escapeHtml(log.msg)}">${escapeHtml(log.msgPreview || log.msg)}</td>
+                            <td class="py-2.5 px-3 text-cyan-300">${escapeHtml(log.providerName || '—')}</td>
+                            <td class="py-2.5 px-3 text-slate-400">${escapeHtml(log.clientKeyName || '—')}</td>
+                            <td class="py-2.5 px-3">${badge}</td>
+                            <td class="py-2.5 px-3 font-mono text-slate-400">${log.latencyMs ?? 0}ms</td>
+                        </tr>`;
+                    })
+                    .join('');
+            }
+        }
+
+        // Actions
+        window.toggleKeyReveal = (id) => {
+            if (revealedKeys.has(id)) revealedKeys.delete(id);
+            else revealedKeys.add(id);
+            if (currentDashboard) renderDashboard(currentDashboard);
+        };
+
+        window.copyText = async (text, btn) => {
+            await navigator.clipboard.writeText(text);
+            const old = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = old; }, 1200);
+        };
+
+        window.checkProvider = async (id) => {
+            await apiFetch(`/api/admin/providers/${encodeURIComponent(id)}/check`, { method: 'POST', body: '{}' });
+            fetchDashboard();
+        };
+
+        window.toggleProvider = async (id, action) => {
+            await apiFetch(`/api/admin/providers/${encodeURIComponent(id)}/toggle`, {
+                method: 'POST',
+                body: JSON.stringify({ action }),
+            });
+            fetchDashboard();
+        };
+
+        window.deleteProvider = async (id) => {
+            if (!confirm('Remove this custom provider?')) return;
+            await apiFetch(`/api/admin/providers/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            fetchDashboard();
+        };
+
+        window.toggleKeyEnabled = async (id, enabled) => {
+            await apiFetch(`/api/admin/keys/${encodeURIComponent(id)}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ enabled }),
+            });
+            fetchDashboard();
+        };
+
+        window.extendKeyExpiry = async (id) => {
+            await apiFetch(`/api/admin/keys/${encodeURIComponent(id)}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ expiresInDays: 7 }),
+            });
+            fetchDashboard();
+        };
+
+        window.deleteKey = async (id) => {
+            if (!confirm('Delete this API key permanently?')) return;
+            await apiFetch(`/api/admin/keys/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            fetchDashboard();
+        };
+
+        document.getElementById('routingModeSelect').addEventListener('change', async (e) => {
+            await apiFetch('/api/admin/settings', {
+                method: 'POST',
+                body: JSON.stringify({ routingMode: e.target.value }),
+            });
+        });
+
+        document.getElementById('checkAllBtn').addEventListener('click', async () => {
+            await apiFetch('/api/admin/providers/check-all', { method: 'POST', body: '{}' });
+            fetchDashboard();
+        });
+
+        document.getElementById('reviveAllBtn').addEventListener('click', async () => {
+            await apiFetch('/api/admin/providers/check-all', { method: 'POST', body: '{}' });
+            fetchDashboard();
+        });
+
+        document.getElementById('clearLogsBtn').addEventListener('click', async () => {
+            if (!confirm('Clear all SMS logs?')) return;
+            await apiFetch('/api/admin/logs', { method: 'DELETE' });
+            fetchDashboard();
+        });
+
+        // Add Provider Form
+        const addProviderForm = document.getElementById('addProviderForm');
+        document.getElementById('toggleAddProviderBtn').addEventListener('click', () => {
+            addProviderForm.classList.toggle('hidden');
+        });
+        document.getElementById('cancelAddProviderBtn').addEventListener('click', () => {
+            addProviderForm.classList.add('hidden');
+        });
+        addProviderForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            await apiFetch('/api/admin/providers', {
+                method: 'POST',
+                body: JSON.stringify({
+                    name: document.getElementById('provName').value.trim(),
+                    url: document.getElementById('provUrl').value.trim(),
+                    key: document.getElementById('provKey').value.trim(),
+                    method: document.getElementById('provMethod').value,
+                    authMode: document.getElementById('provAuth').value,
+                    phoneParam: document.getElementById('provPhoneParam').value.trim() || 'num',
+                    msgParam: document.getElementById('provMsgParam').value.trim() || 'msg',
+                }),
+            });
+            addProviderForm.reset();
+            addProviderForm.classList.add('hidden');
+            fetchDashboard();
+        });
+
+        // Create Client API Key Form
+        const expiryPreset = document.getElementById('keyExpiryPreset');
+        const customExpiryInput = document.getElementById('keyCustomExpiry');
+        expiryPreset.addEventListener('change', () => {
+            customExpiryInput.classList.toggle('hidden', expiryPreset.value !== 'custom');
+        });
+
+        document.getElementById('createKeyForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const payload = {
+                name: document.getElementById('keyName').value.trim(),
+                site: document.getElementById('keySite').value.trim(),
+                customKey: document.getElementById('keyCustomValue').value.trim(),
+                maxQuota: document.getElementById('keyQuota').value ? Number(document.getElementById('keyQuota').value) : null,
+                rateLimitPerMin: document.getElementById('keyRateLimit').value ? Number(document.getElementById('keyRateLimit').value) : null,
+                allowedProvider: document.getElementById('keyProviderPin').value,
+            };
+
+            const preset = expiryPreset.value;
+            if (preset === '1h') payload.expiresInHours = 1;
+            else if (preset === '24h') payload.expiresInHours = 24;
+            else if (preset === '7d') payload.expiresInDays = 7;
+            else if (preset === '30d') payload.expiresInDays = 30;
+            else if (preset === '90d') payload.expiresInDays = 90;
+            else if (preset === '365d') payload.expiresInDays = 365;
+            else if (preset === 'custom' && customExpiryInput.value) {
+                payload.expiresAt = new Date(customExpiryInput.value).toISOString();
+            }
+
+            const { res, data } = await apiFetch('/api/admin/keys', {
+                method: 'POST',
+                body: JSON.stringify(payload),
+            });
+
+            if (res.ok && data.key) {
+                revealedKeys.add(data.key.id);
+                document.getElementById('createKeyForm').reset();
+                customExpiryInput.classList.add('hidden');
+                fetchDashboard();
+            } else {
+                alert(data.error || 'Failed to create API key');
+            }
+        });
+
+        checkAuth();
+    </script>
+</body>
+</html>

@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Custom SMS Gateway — Multi-API Sender</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Hind Siliguri', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col items-center justify-center p-4 sm:p-6">
+
+    <!-- Main Container -->
+    <div class="w-full max-w-2xl bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
+
+        <!-- Header -->
+        <div class="bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-600 px-6 py-5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="bg-white/15 p-2.5 rounded-xl backdrop-blur-sm">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-white tracking-tight">Custom SMS Gateway API</h1>
+                    <p class="text-xs sm:text-sm text-indigo-100">Multi-API Auto Failover • নম্বর ও মেসেজ পাঠান</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <span id="gatewayStatusBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-slate-950/40 text-slate-100 border border-white/20">
+                    <span id="gatewayStatusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                    <span id="gatewayStatusText">Checking API...</span>
+                </span>
+                <a href="/admin" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-950/60 hover:bg-slate-950/90 text-white border border-white/20 transition">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                    </svg>
+                    Admin Panel
+                </a>
+            </div>
+        </div>
+
+        <!-- Tabs: Send SMS / API Integration -->
+        <div class="flex border-b border-slate-800 bg-slate-950/60 px-6 pt-3 gap-4 text-sm font-medium">
+            <button type="button" id="tabSendBtn" class="pb-3 border-b-2 border-indigo-500 text-indigo-400 transition cursor-pointer">
+                Send SMS (টেস্ট করুন)
+            </button>
+            <button type="button" id="tabDocsBtn" class="pb-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition cursor-pointer">
+                API Endpoint & Code (সাইটে যুক্ত করুন)
+            </button>
+        </div>
+
+        <!-- Send SMS Tab -->
+        <form id="smsForm" class="p-6 space-y-5">
+
+            <!-- Client API Key -->
+            <div>
+                <div class="flex items-center justify-between mb-1.5">
+                    <label for="clientApiKey" class="block text-sm font-medium text-slate-300">
+                        Your Gateway API Key <span class="text-rose-400">*</span>
+                    </label>
+                    <a href="/admin" class="text-xs text-indigo-400 hover:text-indigo-300">Create key in Admin →</a>
+                </div>
+                <div class="relative">
+                    <input
+                        type="password"
+                        id="clientApiKey"
+                        placeholder="csms_... (Admin Panel থেকে তৈরি API Key দিন)"
+                        required
+                        class="w-full pl-3.5 pr-16 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 font-mono text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                    >
+                    <button
+                        type="button"
+                        id="toggleKeyVisibility"
+                        class="absolute inset-y-0 right-0 px-3 text-xs font-medium text-indigo-400 hover:text-indigo-300 cursor-pointer"
+                    >
+                        Show
+                    </button>
+                </div>
+            </div>
+
+            <!-- Phone Number Input -->
+            <div>
+                <label for="phoneNumber" class="block text-sm font-medium text-slate-300 mb-1.5">
+                    Phone Number (মোবাইল নম্বর) <span class="text-rose-400">*</span>
+                </label>
+                <div class="relative">
+                    <div class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                        </svg>
+                    </div>
+                    <input
+                        type="tel"
+                        id="phoneNumber"
+                        name="num"
+                        placeholder="017XXXXXXXX"
+                        required
+                        class="w-full pl-11 pr-4 py-3 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
+                    >
+                </div>
+            </div>
+
+            <!-- Message Textarea -->
+            <div>
+                <div class="flex items-center justify-between mb-1.5">
+                    <label for="messageText" class="block text-sm font-medium text-slate-300">
+                        Message (মেসেজ লিখুন) <span class="text-rose-400">*</span>
+                    </label>
+                    <span id="charCounter" class="text-xs text-slate-400 font-mono">0 chars • 1 SMS</span>
+                </div>
+                <textarea
+                    id="messageText"
+                    name="msg"
+                    rows="4"
+                    placeholder="আপনার মেসেজ লিখুন..."
+                    required
+                    class="w-full p-3.5 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition resize-y"
+                ></textarea>
+            </div>
+
+            <!-- Collapsible Routing / Method Settings -->
+            <div class="border border-slate-800 rounded-xl bg-slate-950/60 overflow-hidden">
+                <button
+                    type="button"
+                    id="toggleSettingsBtn"
+                    class="w-full px-4 py-3 flex items-center justify-between text-left text-sm font-medium text-slate-300 hover:bg-slate-800/50 transition cursor-pointer"
+                >
+                    <span class="flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-indigo-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                        </svg>
+                        Gateway Options (Provider & Method)
+                    </span>
+                    <svg id="settingsChevron" xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-slate-400 transition-transform duration-200" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                    </svg>
+                </button>
+
+                <div id="apiSettingsPanel" class="hidden px-4 pb-4 pt-3 border-t border-slate-800 space-y-3 text-sm">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label for="providerSelect" class="block text-xs font-medium text-slate-400 mb-1">Upstream API Route</label>
+                            <select id="providerSelect" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                                <option value="">Auto (Multi-API Failover)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="httpMethod" class="block text-xs font-medium text-slate-400 mb-1">Gateway Request Method</label>
+                            <select id="httpMethod" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-slate-200 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500">
+                                <option value="POST_JSON" selected>POST /api/send (JSON)</option>
+                                <option value="GET_QUERY">GET /api/send (?num=...&msg=...)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-500">
+                        সব Upstream API URL এবং Secret Key Railway Environment Variables থেকে নিরাপদে লোড হয়।
+                    </p>
+                </div>
+            </div>
+
+            <!-- Submit Button -->
+            <button
+                type="submit"
+                id="sendBtn"
+                class="w-full py-3.5 px-6 bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-semibold rounded-xl shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+                <span id="btnIcon">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                    </svg>
+                </span>
+                <span id="btnSpinner" class="hidden">
+                    <svg class="animate-spin h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                </span>
+                <span id="btnText">Send SMS (মেসেজ পাঠান)</span>
+            </button>
+        </form>
+
+        <!-- API Integration Docs Tab -->
+        <div id="docsPanel" class="hidden p-6 space-y-4 text-sm">
+            <div class="bg-slate-950 border border-slate-800 rounded-xl p-4">
+                <p class="text-xs uppercase tracking-wider text-slate-400 font-semibold mb-1">Your Railway SMS API Endpoint</p>
+                <p id="endpointUrlBox" class="font-mono text-xs sm:text-sm text-emerald-400 break-all"></p>
+            </div>
+
+            <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-300">1. GET Request (Browser / Simple Webhook)</span>
+                    <button type="button" data-copy-target="snippetGet" class="copySnippetBtn text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer">Copy</button>
+                </div>
+                <pre id="snippetGet" class="p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono text-sky-300 overflow-x-auto"></pre>
+            </div>
+
+            <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-300">2. JavaScript / Node.js (Fetch POST)</span>
+                    <button type="button" data-copy-target="snippetJs" class="copySnippetBtn text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer">Copy</button>
+                </div>
+                <pre id="snippetJs" class="p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono text-emerald-300 overflow-x-auto"></pre>
+            </div>
+
+            <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold text-slate-300">3. cURL</span>
+                    <button type="button" data-copy-target="snippetCurl" class="copySnippetBtn text-xs text-indigo-400 hover:text-indigo-300 cursor-pointer">Copy</button>
+                </div>
+                <pre id="snippetCurl" class="p-3.5 bg-slate-950 border border-slate-800 rounded-xl text-xs font-mono text-amber-300 overflow-x-auto"></pre>
+            </div>
+        </div>
+
+        <!-- API Response Section -->
+        <div id="responseSection" class="hidden border-t border-slate-800 bg-slate-950/80 p-6 space-y-3">
+            <div class="bg-slate-900/70 border border-slate-800/80 rounded-lg px-3 py-2">
+                <span class="text-[11px] uppercase tracking-wider text-slate-500 font-semibold block mb-0.5">Request Sent</span>
+                <p id="requestPreview" class="text-xs font-mono text-indigo-300 break-all"></p>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5">
+                    <h2 class="text-sm font-semibold text-slate-200">API Response</h2>
+                    <span id="statusBadge" class="px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-slate-800 text-slate-300">200 OK</span>
+                    <span id="responseTime" class="text-xs text-slate-500 font-mono"></span>
+                </div>
+                <button
+                    type="button"
+                    id="copyResponseBtn"
+                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-300 transition cursor-pointer"
+                >
+                    <span id="copyBtnLabel">Copy Response</span>
+                </button>
+            </div>
+
+            <pre id="responseOutput" class="w-full p-4 bg-slate-900 border border-slate-800 rounded-xl text-xs sm:text-sm font-mono text-emerald-400 overflow-x-auto max-h-72 overflow-y-auto whitespace-pre-wrap break-words"></pre>
+        </div>
+    </div>
+
+    <script>
+        const STORAGE_KEY = 'csms_client_api_key';
+
+        const smsForm = document.getElementById('smsForm');
+        const docsPanel = document.getElementById('docsPanel');
+        const tabSendBtn = document.getElementById('tabSendBtn');
+        const tabDocsBtn = document.getElementById('tabDocsBtn');
+
+        const clientApiKeyInput = document.getElementById('clientApiKey');
+        const toggleKeyVisibility = document.getElementById('toggleKeyVisibility');
+        const phoneInput = document.getElementById('phoneNumber');
+        const messageInput = document.getElementById('messageText');
+        const charCounter = document.getElementById('charCounter');
+        const providerSelect = document.getElementById('providerSelect');
+        const httpMethodSelect = document.getElementById('httpMethod');
+
+        const toggleSettingsBtn = document.getElementById('toggleSettingsBtn');
+        const apiSettingsPanel = document.getElementById('apiSettingsPanel');
+        const settingsChevron = document.getElementById('settingsChevron');
+
+        const sendBtn = document.getElementById('sendBtn');
+        const btnIcon = document.getElementById('btnIcon');
+        const btnSpinner = document.getElementById('btnSpinner');
+        const btnText = document.getElementById('btnText');
+
+        const responseSection = document.getElementById('responseSection');
+        const requestPreview = document.getElementById('requestPreview');
+        const statusBadge = document.getElementById('statusBadge');
+        const responseTime = document.getElementById('responseTime');
+        const responseOutput = document.getElementById('responseOutput');
+        const copyResponseBtn = document.getElementById('copyResponseBtn');
+        const copyBtnLabel = document.getElementById('copyBtnLabel');
+
+        // Restore saved client key
+        const savedKey = localStorage.getItem(STORAGE_KEY);
+        if (savedKey) clientApiKeyInput.value = savedKey;
+        clientApiKeyInput.addEventListener('change', () => {
+            localStorage.setItem(STORAGE_KEY, clientApiKeyInput.value.trim());
+            updateCodeSnippets();
+        });
+
+        // Tabs
+        tabSendBtn.addEventListener('click', () => {
+            smsForm.classList.remove('hidden');
+            docsPanel.classList.add('hidden');
+            tabSendBtn.className = 'pb-3 border-b-2 border-indigo-500 text-indigo-400 transition cursor-pointer';
+            tabDocsBtn.className = 'pb-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition cursor-pointer';
+        });
+
+        tabDocsBtn.addEventListener('click', () => {
+            smsForm.classList.add('hidden');
+            docsPanel.classList.remove('hidden');
+            tabDocsBtn.className = 'pb-3 border-b-2 border-indigo-500 text-indigo-400 transition cursor-pointer';
+            tabSendBtn.className = 'pb-3 border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition cursor-pointer';
+            updateCodeSnippets();
+        });
+
+        function updateCodeSnippets() {
+            const origin = window.location.origin;
+            const keyPreview = clientApiKeyInput.value.trim() || 'YOUR_SITE_API_KEY';
+            const endpoint = `${origin}/api/send`;
+            document.getElementById('endpointUrlBox').textContent = endpoint;
+            document.getElementById('snippetGet').textContent =
+                `${endpoint}?api_key=${keyPreview}&num=017XXXXXXXX&msg=Hello+from+my+site`;
+            document.getElementById('snippetJs').textContent =
+`fetch('${endpoint}', {
+  method: 'POST',
+  headers: {
+    'Content-Type': 'application/json',
+    'X-API-Key': '${keyPreview}'
+  },
+  body: JSON.stringify({
+    num: '017XXXXXXXX',
+    msg: 'Your OTP is 123456'
+  })
+}).then(r => r.json()).then(console.log);`;
+            document.getElementById('snippetCurl').textContent =
+`curl -X POST "${endpoint}" \\
+  -H "Content-Type: application/json" \\
+  -H "X-API-Key: ${keyPreview}" \\
+  -d '{"num":"017XXXXXXXX","msg":"Hello"}'`;
+        }
+        updateCodeSnippets();
+
+        document.querySelectorAll('.copySnippetBtn').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const target = document.getElementById(btn.dataset.copyTarget);
+                if (!target) return;
+                await navigator.clipboard.writeText(target.textContent);
+                const prev = btn.textContent;
+                btn.textContent = 'Copied!';
+                setTimeout(() => { btn.textContent = prev; }, 1500);
+            });
+        });
+
+        // Toggle settings & key visibility
+        toggleSettingsBtn.addEventListener('click', () => {
+            const isHidden = apiSettingsPanel.classList.contains('hidden');
+            apiSettingsPanel.classList.toggle('hidden');
+            settingsChevron.style.transform = isHidden ? 'rotate(180deg)' : 'rotate(0deg)';
+        });
+
+        toggleKeyVisibility.addEventListener('click', () => {
+            const isPassword = clientApiKeyInput.type === 'password';
+            clientApiKeyInput.type = isPassword ? 'text' : 'password';
+            toggleKeyVisibility.textContent = isPassword ? 'Hide' : 'Show';
+        });
+
+        // SMS character counter
+        messageInput.addEventListener('input', () => {
+            const text = messageInput.value;
+            const len = text.length;
+            const isUnicode = /[^\x00-\x7F]/.test(text);
+            const singleLimit = isUnicode ? 70 : 160;
+            const multiLimit = isUnicode ? 67 : 153;
+            const segments = len > singleLimit ? Math.ceil(len / multiLimit) : 1;
+            charCounter.textContent = `${len} chars • ${segments} SMS (${isUnicode ? 'Unicode' : 'GSM'})`;
+        });
+
+        // Load public gateway health
+        async function loadHealth() {
+            const badge = document.getElementById('gatewayStatusBadge');
+            const dot = document.getElementById('gatewayStatusDot');
+            const text = document.getElementById('gatewayStatusText');
+            try {
+                const res = await fetch('/api/health');
+                const data = await res.json();
+                if (data.aliveProviders > 0) {
+                    dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+                    text.textContent = `${data.aliveProviders}/${data.enabledProviders} APIs Live`;
+                } else if (data.enabledProviders === 0) {
+                    dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                    text.textContent = 'No ENV APIs';
+                } else {
+                    dot.className = 'w-2 h-2 rounded-full bg-rose-500 animate-ping';
+                    text.textContent = `All ${data.deadProviders} APIs Dead`;
+                }
+
+                // Populate provider dropdown (preserve selection)
+                const prevVal = providerSelect.value;
+                providerSelect.innerHTML = '<option value="">Auto (Multi-API Failover)</option>';
+                for (const p of data.providers || []) {
+                    const opt = document.createElement('option');
+                    opt.value = p.id;
+                    opt.textContent = `${p.name} (${p.status.toUpperCase()} • ${p.successRate}%)`;
+                    providerSelect.appendChild(opt);
+                }
+                providerSelect.value = prevVal;
+            } catch {
+                dot.className = 'w-2 h-2 rounded-full bg-rose-500';
+                text.textContent = 'Offline';
+            }
+        }
+        loadHealth();
+        setInterval(loadHealth, 15000);
+
+        function setLoading(isLoading) {
+            sendBtn.disabled = isLoading;
+            btnIcon.classList.toggle('hidden', isLoading);
+            btnSpinner.classList.toggle('hidden', !isLoading);
+            btnText.textContent = isLoading ? 'Sending SMS...' : 'Send SMS (মেসেজ পাঠান)';
+        }
+
+        function showResponse({ ok, status, duration, data, requestInfo }) {
+            responseSection.classList.remove('hidden');
+            responseTime.textContent = `${duration} ms`;
+            requestPreview.textContent = requestInfo;
+
+            const isSent = ok && data && data.sms_sent === true;
+            if (isSent) {
+                statusBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+                statusBadge.textContent = `${status} • SMS SENT (${data.provider || 'API'})`;
+                responseOutput.className = 'w-full p-4 bg-slate-900 border border-emerald-800/60 rounded-xl text-xs sm:text-sm font-mono text-emerald-400 overflow-x-auto max-h-72 overflow-y-auto whitespace-pre-wrap break-words';
+            } else {
+                statusBadge.className = 'px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/30';
+                statusBadge.textContent = `${status || 'ERROR'} • FAILED`;
+                responseOutput.className = 'w-full p-4 bg-slate-900 border border-rose-900/50 rounded-xl text-xs sm:text-sm font-mono text-rose-300 overflow-x-auto max-h-72 overflow-y-auto whitespace-pre-wrap break-words';
+            }
+
+            responseOutput.textContent = typeof data === 'object' ? JSON.stringify(data, null, 2) : String(data);
+        }
+
+        smsForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const apiKey = clientApiKeyInput.value.trim();
+            const num = phoneInput.value.trim();
+            const msg = messageInput.value.trim();
+            const provider = providerSelect.value;
+            const method = httpMethodSelect.value;
+
+            if (!apiKey || !num || !msg) return;
+            localStorage.setItem(STORAGE_KEY, apiKey);
+
+            setLoading(true);
+            const start = performance.now();
+            let reqSummary = '';
+
+            try {
+                let res;
+                if (method === 'GET_QUERY') {
+                    const url = new URL('/api/send', window.location.origin);
+                    url.searchParams.set('num', num);
+                    url.searchParams.set('msg', msg);
+                    url.searchParams.set('api_key', apiKey);
+                    if (provider) url.searchParams.set('provider', provider);
+                    reqSummary = `GET ${url.pathname}?num=${encodeURIComponent(num)}&msg=...&api_key=***`;
+                    res = await fetch(url.toString());
+                } else {
+                    reqSummary = `POST /api/send → {"num":"${num}","msg":"..."}`;
+                    res = await fetch('/api/send', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-API-Key': apiKey,
+                        },
+                        body: JSON.stringify({ num, msg, ...(provider ? { provider } : {}) }),
+                    });
+                }
+
+                const duration = Math.round(performance.now() - start);
+                const data = await res.json();
+                showResponse({ ok: res.ok, status: res.status, duration, data, requestInfo: reqSummary });
+                loadHealth();
+            } catch (err) {
+                const duration = Math.round(performance.now() - start);
+                showResponse({
+                    ok: false,
+                    status: 'NETWORK ERROR',
+                    duration,
+                    data: { error: err.message },
+                    requestInfo: reqSummary || '/api/send',
+                });
+            } finally {
+                setLoading(false);
+            }
+        });
+
+        copyResponseBtn.addEventListener('click', async () => {
+            if (!responseOutput.textContent) return;
+            await navigator.clipboard.writeText(responseOutput.textContent);
+            copyBtnLabel.textContent = 'Copied!';
+            setTimeout(() => { copyBtnLabel.textContent = 'Copy Response'; }, 1500);
+        });
+    </script>
+</body>
+</html>

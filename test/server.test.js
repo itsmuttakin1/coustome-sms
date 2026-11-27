@@ -1,0 +1,228 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createAppServer } from '../server.js';
+
+function listenServer(server) {
+    return new Promise((resolve) => {
+        server.listen(0, '127.0.0.1', () => {
+            const addr = server.address();
+            resolve(`http://127.0.0.1:${addr.port}`);
+        });
+    });
+}
+
+function closeServer(server) {
+    return new Promise((resolve) => server.close(() => resolve()));
+}
+
+test('Multi-API failover, dead API detection, expiring keys, and live admin dashboard', async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'csms-test-'));
+
+    let primaryShouldFail = true;
+    const primaryHits = [];
+    const backupHits = [];
+
+    const primaryMock = http.createServer((req, res) => {
+        const u = new URL(req.url, 'http://127.0.0.1');
+        primaryHits.push({
+            query: Object.fromEntries(u.searchParams.entries()),
+            auth: req.headers.authorization,
+            xKey: req.headers['x-api-key'],
+        });
+        if (primaryShouldFail) {
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ sms_sent: false, error: 'Upstream down' }));
+            return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sms_sent: true, id: 'primary_1' }));
+    });
+
+    const backupMock = http.createServer(async (req, res) => {
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        backupHits.push({ body, auth: req.headers.authorization });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sms_sent: true, id: 'backup_1' }));
+    });
+
+    const primaryUrl = await listenServer(primaryMock);
+    const backupUrl = await listenServer(backupMock);
+
+    const { server } = createAppServer({
+        PORT: '0',
+        ADMIN_PASSWORD: 'super-secret-admin-pass',
+        ADMIN_SESSION_SECRET: 'test-session-secret',
+        DATA_DIR: tmpDir,
+        ROUTING_MODE: 'failover',
+        DEAD_FAILURE_THRESHOLD: '1',
+        API_COOLDOWN_SECONDS: '60',
+        SMS_API_1_NAME: 'PrimaryHexaMock',
+        SMS_API_1_URL: primaryUrl,
+        SMS_API_1_KEY: 'secret_primary_key_12345',
+        SMS_API_1_METHOD: 'GET_QUERY',
+        SMS_API_1_AUTH: 'BOTH_HEADERS',
+        SMS_API_1_PHONE_PARAM: 'num',
+        SMS_API_1_MSG_PARAM: 'msg',
+        SMS_API_2_NAME: 'BackupPostMock',
+        SMS_API_2_URL: backupUrl,
+        SMS_API_2_KEY: 'secret_backup_key_99999',
+        SMS_API_2_METHOD: 'POST_JSON',
+        SMS_API_2_AUTH: 'BEARER',
+        SMS_API_2_PHONE_PARAM: 'phone',
+        SMS_API_2_MSG_PARAM: 'message',
+    });
+
+    const baseUrl = await listenServer(server);
+
+    t.after(async () => {
+        await closeServer(server);
+        await closeServer(primaryMock);
+        await closeServer(backupMock);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    // 1. Public index & health should not expose upstream secret keys
+    const indexRes = await fetch(`${baseUrl}/`);
+    assert.equal(indexRes.status, 200);
+    const indexHtml = await indexRes.text();
+    assert.ok(!indexHtml.includes('secret_primary_key_12345'));
+
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthData = await healthRes.json();
+    assert.equal(healthData.totalProviders, 2);
+    assert.equal(healthData.aliveProviders, 2);
+
+    // 2. Unauthorized admin dashboard is blocked
+    const unauthDash = await fetch(`${baseUrl}/api/admin/dashboard`);
+    assert.equal(unauthDash.status, 401);
+
+    // 3. Invalid admin password rejected, valid accepted
+    const badLogin = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'wrong' }),
+    });
+    assert.equal(badLogin.status, 401);
+
+    const goodLogin = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'super-secret-admin-pass' }),
+    });
+    assert.equal(goodLogin.status, 200);
+    const loginData = await goodLogin.json();
+    assert.ok(loginData.token);
+    const adminHeaders = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${loginData.token}`,
+    };
+
+    // 4. Create an active client API key with quota=2 & 7d expiry, plus an already-expired key
+    const createKeyRes = await fetch(`${baseUrl}/api/admin/keys`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+            name: 'My Ecommerce Site',
+            site: 'https://shop.example.com',
+            expiresInDays: 7,
+            maxQuota: 2,
+        }),
+    });
+    assert.equal(createKeyRes.status, 201);
+    const createdKey = (await createKeyRes.json()).key;
+    assert.ok(createdKey.key.startsWith('csms_'));
+
+    const createExpiredRes = await fetch(`${baseUrl}/api/admin/keys`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+            name: 'Expired Site',
+            expiresAt: new Date(Date.now() - 60_000).toISOString(),
+        }),
+    });
+    assert.equal(createExpiredRes.status, 201);
+    const expiredKey = (await createExpiredRes.json()).key;
+
+    // 5. Expired key is rejected
+    const expiredSend = await fetch(`${baseUrl}/api/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': expiredKey.key },
+        body: JSON.stringify({ num: '01711111111', msg: 'Should fail' }),
+    });
+    assert.equal(expiredSend.status, 403);
+    const expiredJson = await expiredSend.json();
+    assert.equal(expiredJson.code, 'API_KEY_EXPIRED');
+
+    // 6. Send SMS when Primary fails -> auto-failover to Backup + Primary marked DEAD
+    const send1 = await fetch(`${baseUrl}/api/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': createdKey.key },
+        body: JSON.stringify({ num: '01761478316', msg: 'OTP 4567' }),
+    });
+    assert.equal(send1.status, 200);
+    const send1Json = await send1.json();
+    assert.equal(send1Json.sms_sent, true);
+    assert.equal(send1Json.provider, 'BackupPostMock');
+    assert.equal(primaryHits.length, 1);
+    assert.equal(primaryHits[0].query.num, '01761478316');
+    assert.equal(primaryHits[0].xKey, 'secret_primary_key_12345');
+    assert.equal(backupHits.length, 1);
+    assert.equal(backupHits[0].body.phone, '01761478316');
+    assert.equal(backupHits[0].body.message, 'OTP 4567');
+
+    // 7. Dashboard shows PrimaryHexaMock as DEAD, deadAlerts populated, and lastSms updated
+    const dashRes = await fetch(`${baseUrl}/api/admin/dashboard`, { headers: adminHeaders });
+    assert.equal(dashRes.status, 200);
+    const dash = await dashRes.json();
+    assert.equal(dash.summary.totalSuccess, 1);
+    assert.equal(dash.summary.successRate, 100);
+    assert.equal(dash.summary.deadProvidersCount, 1);
+    assert.equal(dash.deadAlerts.length, 1);
+    assert.equal(dash.deadAlerts[0].name, 'PrimaryHexaMock');
+    assert.equal(dash.summary.lastSms.num, '01761478316');
+    assert.equal(dash.summary.lastSms.msg, 'OTP 4567');
+    assert.equal(dash.summary.lastSms.providerName, 'BackupPostMock');
+
+    // 8. Second SMS via GET /api/send skips DEAD Primary (in cooldown) and uses Backup directly
+    const send2 = await fetch(
+        `${baseUrl}/api/send?api_key=${encodeURIComponent(createdKey.key)}&num=01800000000&msg=Second+SMS`
+    );
+    assert.equal(send2.status, 200);
+    assert.equal(primaryHits.length, 1); // Skipped while in cooldown!
+    assert.equal(backupHits.length, 2);
+
+    // 9. Third SMS exceeds maxQuota=2 -> 429 QUOTA_EXCEEDED
+    const send3 = await fetch(`${baseUrl}/api/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': createdKey.key },
+        body: JSON.stringify({ num: '01900000000', msg: 'Over quota' }),
+    });
+    assert.equal(send3.status, 429);
+    assert.equal((await send3.json()).code, 'QUOTA_EXCEEDED');
+
+    // 10. Revive / test Primary after it comes back online
+    primaryShouldFail = false;
+    const primaryProvider = dash.providers.find((p) => p.name === 'PrimaryHexaMock');
+    const checkRes = await fetch(
+        `${baseUrl}/api/admin/providers/${encodeURIComponent(primaryProvider.id)}/check`,
+        {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({ num: '01700000000', msg: 'Recovery test' }),
+        }
+    );
+    assert.equal(checkRes.status, 200);
+    const checkJson = await checkRes.json();
+    assert.equal(checkJson.result.ok, true);
+
+    const dashAfter = await (await fetch(`${baseUrl}/api/admin/dashboard`, { headers: adminHeaders })).json();
+    assert.equal(dashAfter.summary.deadProvidersCount, 0);
+    assert.equal(dashAfter.deadAlerts.length, 0);
+});

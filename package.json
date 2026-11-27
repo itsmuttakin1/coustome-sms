@@ -1,0 +1,14 @@
+{
+  "name": "coustome-sms-gateway",
+  "version": "2.0.0",
+  "description": "Multi-provider SMS Gateway API with live Admin Dashboard, dead-API failover, and expiring client API keys for Railway.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/server.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
