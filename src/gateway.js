@@ -101,10 +101,20 @@ function buildUpstreamRequest(provider, num, msg) {
     return { targetUrl, fetchOptions };
 }
 
+function shuffleArray(items) {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}
+
 export function createGateway({ config, storage }) {
     const events = new EventEmitter();
     events.setMaxListeners(100);
     let rrPointer = 0;
+    let lastUsedProviderId = null;
 
     function getAllRawProviders() {
         const envList = config.upstreamApis || [];
@@ -293,17 +303,10 @@ export function createGateway({ config, storage }) {
         }
 
         const routingMode = storage.getRoutingMode();
-        let ordered = [...all];
-        if (routingMode === 'round_robin' && ordered.length > 1) {
-            const startIdx = rrPointer % ordered.length;
-            rrPointer = (rrPointer + 1) % ordered.length;
-            ordered = [...ordered.slice(startIdx), ...ordered.slice(0, startIdx)];
-        }
-
         const now = Date.now();
         const ready = [];
         const cooling = [];
-        for (const p of ordered) {
+        for (const p of all) {
             const stats = storage.getProviderStats(p.id);
             if (stats.status === 'dead' && stats.cooldownUntil && stats.cooldownUntil > now) {
                 cooling.push({ p, cooldownUntil: stats.cooldownUntil });
@@ -312,9 +315,23 @@ export function createGateway({ config, storage }) {
             }
         }
 
+        let orderedReady = ready;
+        if (routingMode === 'round_robin' && ready.length > 1) {
+            const startIdx = rrPointer % ready.length;
+            rrPointer = (rrPointer + 1) % ready.length;
+            orderedReady = [...ready.slice(startIdx), ...ready.slice(0, startIdx)];
+        } else if (routingMode === 'random' && ready.length > 1) {
+            // Non-repeating random: always pick a different API from the previous request first
+            const others = ready.filter((p) => p.id !== lastUsedProviderId);
+            const lastUsed = ready.filter((p) => p.id === lastUsedProviderId);
+            orderedReady = [...shuffleArray(others), ...lastUsed];
+        } else if (routingMode === 'random' && ready.length === 1) {
+            orderedReady = ready;
+        }
+
         // Try ready APIs first; if every API is cooling down, still attempt the earliest-cooled ones as last-resort probe
         cooling.sort((a, b) => a.cooldownUntil - b.cooldownUntil);
-        return [...ready, ...cooling.map((item) => item.p)];
+        return [...orderedReady, ...cooling.map((item) => item.p)];
     }
 
     async function sendSms({ num, msg, preferredProvider = '', keyRecord }) {
@@ -346,8 +363,12 @@ export function createGateway({ config, storage }) {
 
             if (result.ok) {
                 finalSuccess = result;
+                lastUsedProviderId = result.providerId;
                 break;
             }
+        }
+        if (!finalSuccess && attempts.length > 0) {
+            lastUsedProviderId = attempts[0].providerId;
         }
 
         const summary = storage.getSummary();

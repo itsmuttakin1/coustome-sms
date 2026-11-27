@@ -30,7 +30,7 @@ function writeJsonAtomic(filePath, data) {
 /**
  * Lightweight JSON persistence store for keys, logs, stats, and custom providers.
  */
-export function createStorage(dataDir, defaultRoutingMode = 'failover') {
+export function createStorage(dataDir, defaultRoutingMode = 'random') {
     ensureDir(dataDir);
 
     const files = {
@@ -97,7 +97,10 @@ export function createStorage(dataDir, defaultRoutingMode = 'failover') {
 
         getRoutingMode: () => state.runtime.routingMode,
         setRoutingMode: (mode) => {
-            state.runtime.routingMode = mode === 'round_robin' ? 'round_robin' : 'failover';
+            const normalized = String(mode || '').trim().toLowerCase();
+            state.runtime.routingMode = ['random', 'round_robin', 'failover'].includes(normalized)
+                ? normalized
+                : 'random';
             saveState();
         },
 

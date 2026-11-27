@@ -226,3 +226,60 @@ test('Multi-API failover, dead API detection, expiring keys, and live admin dash
     assert.equal(dashAfter.summary.deadProvidersCount, 0);
     assert.equal(dashAfter.deadAlerts.length, 0);
 });
+
+test('Short API_1/API_2/API_3 env format with shared DEFAULT_SMS_API_URL and non-repeating random routing', async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'csms-rand-'));
+    const seenKeys = [];
+
+    const sharedMock = http.createServer((req, res) => {
+        const key = req.headers['x-api-key'];
+        seenKeys.push(key);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sms_sent: true, used_key: key }));
+    });
+
+    const mockUrl = await listenServer(sharedMock);
+
+    const { server } = createAppServer({
+        PORT: '0',
+        ADMIN_PASSWORD: 'pass',
+        MASTER_API_KEY: 'master_test_key',
+        DATA_DIR: tmpDir,
+        ROUTING_MODE: 'random',
+        DEFAULT_SMS_API_URL: mockUrl,
+        API_1: 'hexa_key_1',
+        API_2: 'hexa_key_2',
+        API_3: 'hexa_key_3',
+    });
+
+    const baseUrl = await listenServer(server);
+
+    t.after(async () => {
+        await closeServer(server);
+        await closeServer(sharedMock);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    const health = await (await fetch(`${baseUrl}/api/health`)).json();
+    assert.equal(health.totalProviders, 3);
+    assert.equal(health.routingMode, 'random');
+
+    const providersUsed = [];
+    for (let i = 0; i < 6; i++) {
+        const res = await fetch(`${baseUrl}/api/send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-API-Key': 'master_test_key' },
+            body: JSON.stringify({ num: `0170000000${i}`, msg: `Msg ${i}` }),
+        });
+        assert.equal(res.status, 200);
+        const body = await res.json();
+        assert.equal(body.sms_sent, true);
+        providersUsed.push(body.provider);
+    }
+
+    // Verify no two consecutive requests used the same API
+    for (let i = 1; i < providersUsed.length; i++) {
+        assert.notEqual(providersUsed[i], providersUsed[i - 1]);
+    }
+    assert.equal(seenKeys.length, 6);
+});

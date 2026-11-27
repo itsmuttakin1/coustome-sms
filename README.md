@@ -30,28 +30,15 @@ A zero-dependency Node.js SMS Gateway API built for **Railway** that aggregates 
    ```env
    ADMIN_PASSWORD=your-strong-admin-password
    ADMIN_SESSION_SECRET=any-long-random-string
-   ROUTING_MODE=failover
-   DEAD_FAILURE_THRESHOLD=1
-   API_COOLDOWN_SECONDS=60
+   ROUTING_MODE=random
+   DEFAULT_SMS_API_URL=https://hexaapi.com/api/v1/proxy/smshaf
 
-   # Upstream API #1
-   SMS_API_1_NAME=HexaAPI
-   SMS_API_1_URL=https://hexaapi.com/api/v1/proxy/smshaf
-   SMS_API_1_KEY=YOUR_REAL_HEXA_API_KEY
-   SMS_API_1_METHOD=GET_QUERY
-   SMS_API_1_AUTH=BOTH_HEADERS
-   SMS_API_1_PHONE_PARAM=num
-   SMS_API_1_MSG_PARAM=msg
-
-   # Upstream API #2 (optional backup)
-   SMS_API_2_NAME=BackupAPI
-   SMS_API_2_URL=https://second-provider.com/api/send
-   SMS_API_2_KEY=YOUR_SECOND_API_KEY
-   SMS_API_2_METHOD=POST_JSON
-   SMS_API_2_AUTH=BEARER
-   SMS_API_2_PHONE_PARAM=phone
-   SMS_API_2_MSG_PARAM=message
+   API_1=YOUR_FIRST_HEXA_API_KEY
+   API_2=YOUR_SECOND_HEXA_API_KEY
+   API_3=YOUR_THIRD_HEXA_API_KEY
    ```
+
+   *(Optionally, for a different provider with a custom URL/method, add `SMS_API_4_URL`, `SMS_API_4_KEY`, `SMS_API_4_METHOD`, etc. — see `.env.example`.)*
 4. **Open Your Deployed App**
    - Visit `https://your-app.up.railway.app/admin` and log in with `ADMIN_PASSWORD`.
    - Create an API key for your site (with optional expiry & quota).

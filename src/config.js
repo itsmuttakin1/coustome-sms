@@ -78,29 +78,59 @@ export function normalizeProvider(raw, fallbackId, order = 0, source = 'env') {
     };
 }
 
+const DEFAULT_HEXA_URL = 'https://hexaapi.com/api/v1/proxy/smshaf';
+
 /**
  * Parse multiple upstream SMS APIs from environment variables.
- * Supports indexed variables (SMS_API_1_URL, SMS_API_2_URL, ...) and JSON UPSTREAM_APIS.
+ * Supports:
+ * 1) Short form: API_1=<key>, API_2=<key>, API_3=<key> (uses DEFAULT_SMS_API_URL / HexaAPI URL)
+ * 2) Indexed form: SMS_API_1_URL / SMS_API_1_KEY, SMS_API_2_URL / SMS_API_2_KEY, ...
+ * 3) Comma-separated keys: API_KEYS=key1,key2,key3
+ * 4) JSON array: UPSTREAM_APIS=[...]
  */
 export function parseUpstreamApisFromEnv(env = process.env) {
     const providers = [];
     const seenIds = new Set();
+    const defaultApiUrl = String(env.DEFAULT_SMS_API_URL || env.SMS_API_URL || DEFAULT_HEXA_URL).trim();
 
-    // 1. Parse indexed SMS_API_<N>_* variables
+    // 1. Parse short form API_<N> / API_<N>_KEY / API_<N>_URL and SMS_API_<N>_*
     const indices = new Set();
     for (const envKey of Object.keys(env)) {
-        const match = envKey.match(/^SMS_API_(\d+)_URL$/);
-        if (match && env[envKey]?.trim()) {
-            indices.add(Number(match[1]));
+        const shortMatch = envKey.match(/^API_(\d+)(?:_(?:KEY|URL))?$/);
+        if (shortMatch && env[envKey]?.trim()) {
+            indices.add(Number(shortMatch[1]));
+        }
+        const fullMatch = envKey.match(/^SMS_API_(\d+)_(?:URL|KEY)$/);
+        if (fullMatch && env[envKey]?.trim()) {
+            indices.add(Number(fullMatch[1]));
         }
     }
 
     const sortedIndices = [...indices].sort((a, b) => a - b);
     for (const idx of sortedIndices) {
-        const prefix = `SMS_API_${idx}_`;
-        const url = (env[`${prefix}URL`] || '').trim();
+        const smsPrefix = `SMS_API_${idx}_`;
+        const shortPrefix = `API_${idx}_`;
+        const shortRaw = String(env[`API_${idx}`] || '').trim();
+        const shortLooksLikeUrl = /^https?:\/\//i.test(shortRaw);
+
+        const explicitUrl = String(
+            env[`${smsPrefix}URL`] ||
+            env[`${shortPrefix}URL`] ||
+            (shortLooksLikeUrl ? shortRaw : '') ||
+            ''
+        ).trim();
+
+        const key = String(
+            env[`${smsPrefix}KEY`] ||
+            env[`${shortPrefix}KEY`] ||
+            (!shortLooksLikeUrl ? shortRaw : '') ||
+            ''
+        ).trim();
+
+        const url = explicitUrl || (key ? defaultApiUrl : '');
         if (!url) continue;
-        const id = (env[`${prefix}ID`] || `env_api_${idx}`).trim();
+
+        const id = String(env[`${smsPrefix}ID`] || env[`${shortPrefix}ID`] || `api_${idx}`).trim();
         if (seenIds.has(id)) continue;
         seenIds.add(id);
 
@@ -108,18 +138,18 @@ export function parseUpstreamApisFromEnv(env = process.env) {
             normalizeProvider(
                 {
                     id,
-                    name: env[`${prefix}NAME`] || `SMS API ${idx}`,
+                    name: env[`${smsPrefix}NAME`] || env[`${shortPrefix}NAME`] || `API ${idx}`,
                     url,
-                    key: env[`${prefix}KEY`] || '',
-                    method: env[`${prefix}METHOD`] || 'GET_QUERY',
-                    authMode: env[`${prefix}AUTH`] || 'BOTH_HEADERS',
-                    keyParam: env[`${prefix}KEY_PARAM`] || 'api_key',
-                    phoneParam: env[`${prefix}PHONE_PARAM`] || 'num',
-                    msgParam: env[`${prefix}MSG_PARAM`] || 'msg',
-                    extraParams: env[`${prefix}EXTRA_PARAMS`] || '',
-                    successMatch: env[`${prefix}SUCCESS_MATCH`] || '',
-                    healthUrl: env[`${prefix}HEALTH_URL`] || '',
-                    enabled: env[`${prefix}ENABLED`],
+                    key,
+                    method: env[`${smsPrefix}METHOD`] || env[`${shortPrefix}METHOD`] || 'GET_QUERY',
+                    authMode: env[`${smsPrefix}AUTH`] || env[`${shortPrefix}AUTH`] || 'BOTH_HEADERS',
+                    keyParam: env[`${smsPrefix}KEY_PARAM`] || env[`${shortPrefix}KEY_PARAM`] || 'api_key',
+                    phoneParam: env[`${smsPrefix}PHONE_PARAM`] || env[`${shortPrefix}PHONE_PARAM`] || 'num',
+                    msgParam: env[`${smsPrefix}MSG_PARAM`] || env[`${shortPrefix}MSG_PARAM`] || 'msg',
+                    extraParams: env[`${smsPrefix}EXTRA_PARAMS`] || env[`${shortPrefix}EXTRA_PARAMS`] || '',
+                    successMatch: env[`${smsPrefix}SUCCESS_MATCH`] || env[`${shortPrefix}SUCCESS_MATCH`] || '',
+                    healthUrl: env[`${smsPrefix}HEALTH_URL`] || env[`${shortPrefix}HEALTH_URL`] || '',
+                    enabled: env[`${smsPrefix}ENABLED`] ?? env[`${shortPrefix}ENABLED`],
                 },
                 id,
                 providers.length,
@@ -128,18 +158,52 @@ export function parseUpstreamApisFromEnv(env = process.env) {
         );
     }
 
-    // 2. Parse optional UPSTREAM_APIS JSON array
+    // 2. Parse optional comma-separated API_KEYS=key1,key2,key3
+    if (env.API_KEYS && env.API_KEYS.trim()) {
+        const keyList = env.API_KEYS.split(',').map((k) => k.trim()).filter(Boolean);
+        keyList.forEach((keyVal, i) => {
+            const id = `api_list_${i + 1}`;
+            if (seenIds.has(id)) return;
+            seenIds.add(id);
+            providers.push(
+                normalizeProvider(
+                    {
+                        id,
+                        name: `API ${providers.length + 1}`,
+                        url: defaultApiUrl,
+                        key: keyVal,
+                        method: 'GET_QUERY',
+                        authMode: 'BOTH_HEADERS',
+                        phoneParam: 'num',
+                        msgParam: 'msg',
+                    },
+                    id,
+                    providers.length,
+                    'env'
+                )
+            );
+        });
+    }
+
+    // 3. Parse optional UPSTREAM_APIS JSON array
     if (env.UPSTREAM_APIS && env.UPSTREAM_APIS.trim()) {
         try {
             const list = JSON.parse(env.UPSTREAM_APIS);
             if (Array.isArray(list)) {
                 for (let i = 0; i < list.length; i++) {
                     const item = list[i];
-                    if (!item || !item.url) continue;
+                    if (!item || (!item.url && !item.key)) continue;
                     const id = String(item.id || `json_api_${i + 1}`).trim();
                     if (seenIds.has(id)) continue;
                     seenIds.add(id);
-                    providers.push(normalizeProvider(item, id, providers.length, 'env'));
+                    providers.push(
+                        normalizeProvider(
+                            { ...item, url: item.url || defaultApiUrl },
+                            id,
+                            providers.length,
+                            'env'
+                        )
+                    );
                 }
             }
         } catch (err) {
@@ -160,9 +224,8 @@ export function getConfig(env = process.env) {
         String(env.RAILWAY_VOLUME_MOUNT_PATH || '').trim() ||
         path.resolve(process.cwd(), 'data');
 
-    const routingMode = String(env.ROUTING_MODE || 'failover').trim().toLowerCase() === 'round_robin'
-        ? 'round_robin'
-        : 'failover';
+    const rawMode = String(env.ROUTING_MODE || 'random').trim().toLowerCase();
+    const routingMode = ['random', 'round_robin', 'failover'].includes(rawMode) ? rawMode : 'random';
 
     const deadFailureThreshold = Math.max(1, Number(env.DEAD_FAILURE_THRESHOLD) || 1);
     const apiCooldownSeconds = Math.max(5, Number(env.API_COOLDOWN_SECONDS) || 60);

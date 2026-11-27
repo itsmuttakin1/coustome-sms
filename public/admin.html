@@ -78,8 +78,9 @@
                     LIVE
                 </span>
                 <select id="routingModeSelect" class="px-3 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-indigo-500">
-                    <option value="failover">Routing: Auto Failover</option>
+                    <option value="random">Routing: Random (Different API Each Time)</option>
                     <option value="round_robin">Routing: Round Robin</option>
+                    <option value="failover">Routing: Priority Failover</option>
                 </select>
                 <button id="checkAllBtn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer">
                     Check All APIs
@@ -479,7 +480,7 @@
             currentDashboard = data;
             const { summary, deadAlerts, providers, recentLogs, clientKeys, routingMode } = data;
 
-            document.getElementById('routingModeSelect').value = routingMode || 'failover';
+            document.getElementById('routingModeSelect').value = routingMode || 'random';
 
             // KPIs
             document.getElementById('kpiSuccessRate').textContent = `${summary.successRate}%`;
