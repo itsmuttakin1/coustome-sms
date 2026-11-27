@@ -503,6 +503,9 @@ export function createGateway({ config, storage }) {
         const cooling = [];
         for (const p of all) {
             const stats = storage.getProviderStats(p.id);
+            if (stats.status === 'dead' && stats.deadReasonType === 'out_of_balance' && stats.cooldownUntil && stats.cooldownUntil > now) {
+                continue;
+            }
             if (stats.status === 'dead' && stats.cooldownUntil && stats.cooldownUntil > now) {
                 cooling.push({ p, cooldownUntil: stats.cooldownUntil });
             } else {
