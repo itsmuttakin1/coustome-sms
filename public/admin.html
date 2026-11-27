@@ -343,6 +343,45 @@
                 <div id="logsEmpty" class="hidden text-center text-xs text-slate-500 py-6">No SMS activity yet.</div>
             </div>
         </section>
+
+        <!-- Balance Setup Modal -->
+        <div id="balanceModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+            <div class="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-bold text-white">API Balance &amp; Per-SMS Cost</h3>
+                        <p id="balModalSubtitle" class="text-xs text-slate-400 mt-0.5"></p>
+                    </div>
+                    <button type="button" onclick="closeBalanceModal()" class="text-slate-400 hover:text-white text-lg leading-none cursor-pointer">&times;</button>
+                </div>
+                <form id="balanceForm" class="p-5 space-y-3 text-xs">
+                    <input type="hidden" id="balProviderId">
+                    <div class="grid grid-cols-3 gap-3">
+                        <div class="col-span-2">
+                            <label class="block text-slate-400 mb-1">Current Balance (ব্যালেন্স)</label>
+                            <input type="number" step="0.01" min="0" id="balAmount" placeholder="4.99" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-white font-mono">
+                        </div>
+                        <div>
+                            <label class="block text-slate-400 mb-1">Currency</label>
+                            <input type="text" id="balCurrency" value="৳" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-white">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 mb-1">Price / Successful SMS (প্রতি SMS খরচ)</label>
+                        <input type="number" step="0.001" min="0" id="balCostPerSms" placeholder="e.g. 0.35 or 1" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-white font-mono">
+                        <p class="text-[11px] text-slate-500 mt-1">প্রতিটি সফল SMS-এ অটোমেটিক এই টাকা কাটবে ও ব্যালেন্স ০ হলে API Dead মার্ক করে অন্য API-তে শিফট করবে।</p>
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 mb-1">Optional Balance Check URL (যদি থাকে)</label>
+                        <input type="url" id="balCheckUrl" placeholder="https://..." class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-lg text-white font-mono">
+                    </div>
+                    <div class="flex justify-end gap-2 pt-2">
+                        <button type="button" onclick="closeBalanceModal()" class="px-3.5 py-2 rounded-lg bg-slate-800 text-slate-300 cursor-pointer">Cancel</button>
+                        <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold cursor-pointer">Save Balance</button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 
     <script>
@@ -500,10 +539,10 @@
             if (deadAlerts && deadAlerts.length > 0) {
                 banner.classList.remove('hidden');
                 deadList.innerHTML = deadAlerts
-                    .map(
-                        (d) =>
-                            `<div>• <strong>${escapeHtml(d.name)}</strong> is DEAD — ${escapeHtml(d.lastError || 'Unknown error')} (since ${escapeHtml(formatTime(d.deadSince))})</div>`
-                    )
+                    .map((d) => {
+                        const tag = d.deadReasonType === 'out_of_balance' ? 'DEAD (NO BALANCE)' : 'DEAD';
+                        return `<div>• <strong>${escapeHtml(d.name)}</strong> [${tag}] — ${escapeHtml(d.lastError || 'Unknown error')} (since ${escapeHtml(formatTime(d.deadSince))})</div>`;
+                    })
                     .join('');
             } else {
                 banner.classList.add('hidden');
@@ -574,13 +613,36 @@
                         let statusChip = '';
                         let borderCls = 'border-slate-800';
                         if (p.status === 'dead') {
-                            statusChip = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">DEAD</span>`;
+                            const deadLabel = p.deadReasonType === 'out_of_balance' ? 'DEAD • NO BALANCE' : 'DEAD';
+                            statusChip = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">${deadLabel}</span>`;
                             borderCls = 'border-rose-500/60 bg-rose-950/20';
                         } else if (p.status === 'disabled') {
                             statusChip = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-700 text-slate-300">DISABLED</span>`;
+                        } else if (p.lowBalance) {
+                            statusChip = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">LOW BALANCE</span>`;
                         } else {
                             statusChip = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">ALIVE</span>`;
                         }
+
+                        const cur = escapeHtml(p.currency || '৳');
+                        const hasBal = p.balance !== null && p.balance !== undefined;
+                        const balText = hasBal ? `${cur}${Number(p.balance).toFixed(2)}` : 'Not Set';
+                        const callsText =
+                            p.callsRemaining !== null && p.callsRemaining !== undefined
+                                ? `${p.callsRemaining} SMS left`
+                                : p.costPerSms
+                                ? `${cur}${p.costPerSms}/SMS`
+                                : 'Set price to auto-track';
+                        const balColor = p.outOfBalance
+                            ? 'text-rose-400'
+                            : p.lowBalance
+                            ? 'text-amber-300'
+                            : hasBal
+                            ? 'text-emerald-400'
+                            : 'text-slate-400';
+                        const balSourceBadge = p.balanceSource
+                            ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[9px] uppercase">${escapeHtml(p.balanceSource)}</span>`
+                            : '';
 
                         const sourceBadge =
                             p.source === 'env'
@@ -599,6 +661,21 @@
                                     <p class="text-[11px] font-mono text-slate-500 mt-0.5">Key: ${escapeHtml(p.maskedKey || 'None')} • ${escapeHtml(p.method)}</p>
                                 </div>
                                 ${statusChip}
+                            </div>
+
+                            <div class="flex items-center justify-between gap-2 bg-slate-900/90 border border-slate-800/80 rounded-lg px-3 py-2 text-xs">
+                                <div>
+                                    <span class="text-[10px] text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                                        Wallet Balance ${balSourceBadge}
+                                    </span>
+                                    <div class="flex items-baseline gap-2 mt-0.5">
+                                        <span class="font-bold font-mono ${balColor}">${balText}</span>
+                                        <span class="text-[11px] text-slate-400">(${escapeHtml(callsText)})</span>
+                                    </div>
+                                </div>
+                                <button onclick="openBalanceModal('${escapeHtml(p.id)}')" class="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-[11px] font-medium text-emerald-300 cursor-pointer">
+                                    💰 Set Balance
+                                </button>
                             </div>
 
                             <div class="grid grid-cols-4 gap-2 text-center bg-slate-900/80 rounded-lg p-2 text-xs">
@@ -752,6 +829,40 @@
             await apiFetch(`/api/admin/providers/${encodeURIComponent(id)}/check`, { method: 'POST', body: '{}' });
             fetchDashboard();
         };
+
+        window.openBalanceModal = (id) => {
+            const p = currentDashboard?.providers?.find((x) => x.id === id);
+            if (!p) return;
+            document.getElementById('balProviderId').value = id;
+            document.getElementById('balModalSubtitle').textContent = p.name;
+            document.getElementById('balAmount').value = p.balance !== null && p.balance !== undefined ? p.balance : '';
+            document.getElementById('balCostPerSms').value = p.costPerSms !== null && p.costPerSms !== undefined ? p.costPerSms : '';
+            document.getElementById('balCurrency').value = p.currency || '৳';
+            document.getElementById('balCheckUrl').value = p.balanceUrl || '';
+            document.getElementById('balanceModal').classList.remove('hidden');
+        };
+
+        window.closeBalanceModal = () => {
+            document.getElementById('balanceModal').classList.add('hidden');
+        };
+
+        document.getElementById('balanceForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const id = document.getElementById('balProviderId').value;
+            const balRaw = document.getElementById('balAmount').value;
+            const costRaw = document.getElementById('balCostPerSms').value;
+            await apiFetch(`/api/admin/providers/${encodeURIComponent(id)}/balance`, {
+                method: 'POST',
+                body: JSON.stringify({
+                    balance: balRaw === '' ? null : Number(balRaw),
+                    costPerSms: costRaw === '' ? null : Number(costRaw),
+                    currency: document.getElementById('balCurrency').value.trim() || '৳',
+                    balanceUrl: document.getElementById('balCheckUrl').value.trim(),
+                }),
+            });
+            closeBalanceModal();
+            fetchDashboard();
+        });
 
         window.toggleProvider = async (id, action) => {
             await apiFetch(`/api/admin/providers/${encodeURIComponent(id)}/toggle`, {

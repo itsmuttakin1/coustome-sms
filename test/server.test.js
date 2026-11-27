@@ -351,3 +351,130 @@ test('Bangla Unicode SMS and Telegram user metadata stored in dashboard logs via
     assert.equal(dash.summary.lastSms.telegramName, 'Mr Ghost');
     assert.equal(dash.summary.lastSms.telegramUsername, 'mrghost_121');
 });
+
+test('Balance tracking, zero-balance DEAD detection, upstream balance sync, and top-up revive', async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'csms-bal-'));
+    let api2HasBalance = false;
+
+    const trackedMock = http.createServer((req, res) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sms_sent: true }));
+    });
+
+    const upstreamBalMock = http.createServer((req, res) => {
+        const u = new URL(req.url, 'http://127.0.0.1');
+        if (u.pathname === '/balance') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ balance: api2HasBalance ? 9.5 : 0, currency: '৳' }));
+            return;
+        }
+        if (!api2HasBalance) {
+            res.writeHead(402, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ sms_sent: false, error: 'Insufficient wallet balance' }));
+            return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ sms_sent: true, balance: 9.0, calls_remaining: 18 }));
+    });
+
+    const url1 = await listenServer(trackedMock);
+    const url2 = await listenServer(upstreamBalMock);
+
+    const { server } = createAppServer({
+        PORT: '0',
+        ADMIN_PASSWORD: 'pass',
+        MASTER_API_KEY: 'bal_test_key',
+        DATA_DIR: tmpDir,
+        ROUTING_MODE: 'failover',
+        API_1_NAME: 'TrackedAPI',
+        API_1_URL: url1,
+        API_1_KEY: 'k1',
+        API_1_BALANCE: '1.0',
+        API_1_COST: '0.5',
+        API_2_NAME: 'UpstreamBalAPI',
+        API_2_URL: `${url2}/send`,
+        API_2_BALANCE_URL: `${url2}/balance`,
+        API_2_KEY: 'k2',
+    });
+    const baseUrl = await listenServer(server);
+
+    t.after(async () => {
+        await closeServer(server);
+        await closeServer(trackedMock);
+        await closeServer(upstreamBalMock);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    const loginRes = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'pass' }),
+    });
+    const { token } = await loginRes.json();
+    const adminHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+
+    // 1. First SMS deducts 0.5 -> balance becomes 0.5 (1 SMS left)
+    const s1 = await fetch(`${baseUrl}/api/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': 'bal_test_key' },
+        body: JSON.stringify({ num: '01700000001', msg: 'Hi 1' }),
+    });
+    assert.equal(s1.status, 200);
+
+    let dash = await (await fetch(`${baseUrl}/api/admin/dashboard`, { headers: adminHeaders })).json();
+    let p1 = dash.providers.find((p) => p.name === 'TrackedAPI');
+    assert.equal(p1.balance, 0.5);
+    assert.equal(p1.callsRemaining, 1);
+    assert.equal(p1.status, 'healthy');
+
+    // 2. Second SMS deducts 0.5 -> balance becomes 0 -> TrackedAPI marked DEAD (out_of_balance)
+    const s2 = await fetch(`${baseUrl}/api/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': 'bal_test_key' },
+        body: JSON.stringify({ num: '01700000002', msg: 'Hi 2' }),
+    });
+    assert.equal(s2.status, 200);
+
+    dash = await (await fetch(`${baseUrl}/api/admin/dashboard`, { headers: adminHeaders })).json();
+    p1 = dash.providers.find((p) => p.name === 'TrackedAPI');
+    assert.equal(p1.balance, 0);
+    assert.equal(p1.callsRemaining, 0);
+    assert.equal(p1.status, 'dead');
+    assert.equal(p1.deadReasonType, 'out_of_balance');
+
+    // 3. Third SMS hits UpstreamBalAPI which returns 402 Insufficient wallet balance -> marked DEAD (out_of_balance)
+    const s3 = await fetch(`${baseUrl}/api/send`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': 'bal_test_key' },
+        body: JSON.stringify({ num: '01700000003', msg: 'Hi 3' }),
+    });
+    assert.equal(s3.status, 502);
+    dash = await (await fetch(`${baseUrl}/api/admin/dashboard`, { headers: adminHeaders })).json();
+    let p2 = dash.providers.find((p) => p.name === 'UpstreamBalAPI');
+    assert.equal(p2.status, 'dead');
+    assert.equal(p2.deadReasonType, 'out_of_balance');
+
+    // 4. Top up TrackedAPI via Admin API -> auto-revives back to healthy!
+    const topupRes = await fetch(`${baseUrl}/api/admin/providers/${encodeURIComponent(p1.id)}/balance`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ balance: 5.0, costPerSms: 0.5, currency: '৳' }),
+    });
+    assert.equal(topupRes.status, 200);
+    const topupJson = await topupRes.json();
+    assert.equal(topupJson.provider.status, 'healthy');
+    assert.equal(topupJson.provider.balance, 5);
+    assert.equal(topupJson.provider.callsRemaining, 10);
+
+    // 5. UpstreamBalAPI balance check URL sees top-up and revives too!
+    api2HasBalance = true;
+    const chk = await fetch(`${baseUrl}/api/admin/providers/${encodeURIComponent(p2.id)}/check`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: '{}',
+    });
+    assert.equal(chk.status, 200);
+    const chkJson = await chk.json();
+    assert.equal(chkJson.result.ok, true);
+    assert.equal(chkJson.result.balance, 9.5);
+});

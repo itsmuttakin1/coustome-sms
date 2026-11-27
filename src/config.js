@@ -54,6 +54,12 @@ function parseExtraParams(raw) {
     return {};
 }
 
+function parseOptionalNumber(val) {
+    if (val === undefined || val === null || val === '') return null;
+    const n = Number(val);
+    return Number.isFinite(n) ? n : null;
+}
+
 export function normalizeProvider(raw, fallbackId, order = 0, source = 'env') {
     const method = String(raw.method || 'GET_QUERY').trim().toUpperCase();
     const authMode = String(raw.authMode || raw.auth || 'BOTH_HEADERS').trim().toUpperCase();
@@ -72,6 +78,10 @@ export function normalizeProvider(raw, fallbackId, order = 0, source = 'env') {
         extraParams: parseExtraParams(raw.extraParams),
         successMatch: String(raw.successMatch || '').trim(),
         healthUrl: String(raw.healthUrl || '').trim(),
+        balanceUrl: String(raw.balanceUrl || '').trim(),
+        initialBalance: parseOptionalNumber(raw.balance ?? raw.initialBalance),
+        costPerSms: parseOptionalNumber(raw.costPerSms ?? raw.cost ?? raw.price),
+        currency: String(raw.currency || '৳').trim() || '৳',
         enabled: parseBoolean(raw.enabled, true),
         source,
         order,
@@ -149,6 +159,10 @@ export function parseUpstreamApisFromEnv(env = process.env) {
                     extraParams: env[`${smsPrefix}EXTRA_PARAMS`] || env[`${shortPrefix}EXTRA_PARAMS`] || '',
                     successMatch: env[`${smsPrefix}SUCCESS_MATCH`] || env[`${shortPrefix}SUCCESS_MATCH`] || '',
                     healthUrl: env[`${smsPrefix}HEALTH_URL`] || env[`${shortPrefix}HEALTH_URL`] || '',
+                    balanceUrl: env[`${smsPrefix}BALANCE_URL`] || env[`${shortPrefix}BALANCE_URL`] || '',
+                    balance: env[`${smsPrefix}BALANCE`] ?? env[`${shortPrefix}BALANCE`],
+                    costPerSms: env[`${smsPrefix}COST`] ?? env[`${shortPrefix}COST`] ?? env[`${smsPrefix}PRICE`] ?? env[`${shortPrefix}PRICE`],
+                    currency: env[`${smsPrefix}CURRENCY`] || env[`${shortPrefix}CURRENCY`] || '৳',
                     enabled: env[`${smsPrefix}ENABLED`] ?? env[`${shortPrefix}ENABLED`],
                 },
                 id,

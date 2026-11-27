@@ -364,6 +364,15 @@ export function createAppServer(envOverride = null) {
                     return sendJson(res, 200, { ok: true, provider: updated });
                 }
 
+                const providerBalanceMatch = pathname.match(/^\/api\/admin\/providers\/([^/]+)\/balance$/);
+                if (req.method === 'POST' && providerBalanceMatch) {
+                    const providerId = decodeURIComponent(providerBalanceMatch[1]);
+                    const body = await parseRequestBody(req);
+                    const updated = gateway.setProviderBalance(providerId, body);
+                    if (!updated) return sendJson(res, 404, { ok: false, error: 'Provider not found.' });
+                    return sendJson(res, 200, { ok: true, provider: updated });
+                }
+
                 const providerDeleteMatch = pathname.match(/^\/api\/admin\/providers\/([^/]+)$/);
                 if (req.method === 'DELETE' && providerDeleteMatch) {
                     const providerId = decodeURIComponent(providerDeleteMatch[1]);

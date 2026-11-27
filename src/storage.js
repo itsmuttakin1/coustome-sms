@@ -111,6 +111,7 @@ export function createStorage(dataDir, defaultRoutingMode = 'random') {
                     failedCount: 0,
                     consecutiveFailures: 0,
                     status: 'healthy',
+                    deadReasonType: null,
                     lastError: null,
                     lastStatusCode: null,
                     lastLatencyMs: null,
@@ -121,6 +122,14 @@ export function createStorage(dataDir, defaultRoutingMode = 'random') {
                     deadSince: null,
                     cooldownUntil: null,
                     enabledOverride: null,
+                    balance: null,
+                    costPerSms: null,
+                    currency: '৳',
+                    callsRemaining: null,
+                    balanceSource: null,
+                    balanceUrl: '',
+                    balanceConfiguredOverride: false,
+                    lastBalanceUpdatedAt: null,
                 };
             }
             return state.runtime.providerStats[providerId];
