@@ -291,3 +291,63 @@ test('Short API_1/API_2/API_3 env format with shared DEFAULT_SMS_API_URL and non
     }
     assert.equal(seenKeys.length, 6);
 });
+
+test('Bangla Unicode SMS and Telegram user metadata stored in dashboard logs via /api alias', async (t) => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'csms-tg-'));
+    let receivedMsg = '';
+
+    const mockUpstream = http.createServer((req, res) => {
+        const u = new URL(req.url, 'http://127.0.0.1');
+        receivedMsg = u.searchParams.get('msg') || '';
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ sms_sent: true }));
+    });
+    const mockUrl = await listenServer(mockUpstream);
+
+    const { server } = createAppServer({
+        PORT: '0',
+        ADMIN_PASSWORD: 'pass',
+        CLIENT_API_KEYS: 'csms_env_test_key',
+        DATA_DIR: tmpDir,
+        DEFAULT_SMS_API_URL: mockUrl,
+        API_1: 'upstream_1',
+    });
+    const baseUrl = await listenServer(server);
+
+    t.after(async () => {
+        await closeServer(server);
+        await closeServer(mockUpstream);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+    });
+
+    const sendRes = await fetch(`${baseUrl}/api`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-API-Key': 'csms_env_test_key' },
+        body: JSON.stringify({
+            num: '01790097560',
+            msg: 'হ্যালো বাংলাদেশ',
+            telegram_id: 5140546628,
+            telegram_name: 'Mr Ghost',
+            telegram_username: 'mrghost_121',
+        }),
+    });
+    assert.equal(sendRes.status, 200);
+    assert.equal(receivedMsg, 'হ্যালো বাংলাদেশ');
+
+    const loginRes = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'pass' }),
+    });
+    const { token } = await loginRes.json();
+    const dash = await (
+        await fetch(`${baseUrl}/api/admin/dashboard`, {
+            headers: { Authorization: `Bearer ${token}` },
+        })
+    ).json();
+
+    assert.equal(dash.summary.lastSms.msg, 'হ্যালো বাংলাদেশ');
+    assert.equal(dash.summary.lastSms.telegramId, '5140546628');
+    assert.equal(dash.summary.lastSms.telegramName, 'Mr Ghost');
+    assert.equal(dash.summary.lastSms.telegramUsername, 'mrghost_121');
+});

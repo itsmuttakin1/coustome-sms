@@ -72,7 +72,7 @@ function buildUpstreamRequest(provider, num, msg) {
         }
         targetUrl = urlObj.toString();
     } else if (provider.method === 'POST_FORM') {
-        headers['Content-Type'] = 'application/x-www-form-urlencoded';
+        headers['Content-Type'] = 'application/x-www-form-urlencoded; charset=utf-8';
         const form = new URLSearchParams();
         for (const [k, v] of Object.entries(extra)) {
             form.append(k, String(v));
@@ -85,7 +85,7 @@ function buildUpstreamRequest(provider, num, msg) {
         fetchOptions.method = 'POST';
         fetchOptions.body = form.toString();
     } else {
-        headers['Content-Type'] = 'application/json';
+        headers['Content-Type'] = 'application/json; charset=utf-8';
         const payload = {
             ...extra,
             [provider.phoneParam]: num,
@@ -334,7 +334,7 @@ export function createGateway({ config, storage }) {
         return [...orderedReady, ...cooling.map((item) => item.p)];
     }
 
-    async function sendSms({ num, msg, preferredProvider = '', keyRecord }) {
+    async function sendSms({ num, msg, preferredProvider = '', keyRecord, telegramUser = null }) {
         const effectivePreferred = preferredProvider || (keyRecord?.allowedProvider || '');
         const candidates = selectCandidateProviders(effectivePreferred);
 
@@ -391,6 +391,9 @@ export function createGateway({ config, storage }) {
             clientKeyId: keyRecord?.id || null,
             clientKeyName: keyRecord?.name || 'Unknown',
             clientSite: keyRecord?.site || '',
+            telegramId: telegramUser?.id ? String(telegramUser.id) : null,
+            telegramName: telegramUser?.name ? String(telegramUser.name) : null,
+            telegramUsername: telegramUser?.username ? String(telegramUser.username) : null,
             attempts,
             error: finalSuccess ? null : attempts.map((a) => `${a.providerName}: ${a.error}`).join(' | '),
             responseSnippet: finalSuccess

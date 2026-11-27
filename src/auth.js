@@ -151,6 +151,19 @@ export function createAuthManager({ config, storage }) {
             };
         }
 
+        if (Array.isArray(config.clientApiKeys) && config.clientApiKeys.some((k) => safeCompare(rawKey, k))) {
+            return {
+                valid: true,
+                keyRecord: {
+                    id: 'env_client_key',
+                    name: 'Env Client Key',
+                    site: 'Environment',
+                    isMaster: true,
+                    allowedProvider: '',
+                },
+            };
+        }
+
         const keys = storage.getKeys();
         const matched = keys.find((item) => safeCompare(rawKey, item.key));
         if (!matched) {

@@ -161,9 +161,10 @@
                     <p id="lastSmsError" class="text-rose-400 mt-1 hidden"></p>
                 </div>
                 <div>
-                    <span class="text-slate-500 block">Provider &amp; Site Key</span>
+                    <span class="text-slate-500 block">Provider, Site &amp; User</span>
                     <span id="lastSmsProvider" class="text-cyan-300 font-medium block mt-0.5"></span>
                     <span id="lastSmsClientKey" class="text-slate-400 block"></span>
+                    <span id="lastSmsTgUser" class="text-indigo-300 block hidden"></span>
                     <span id="lastSmsLatency" class="text-slate-500 font-mono block"></span>
                 </div>
             </div>
@@ -332,7 +333,7 @@
                             <th class="py-2.5 px-3">Phone</th>
                             <th class="py-2.5 px-3">Message</th>
                             <th class="py-2.5 px-3">Provider</th>
-                            <th class="py-2.5 px-3">Site Key</th>
+                            <th class="py-2.5 px-3">Telegram / Key</th>
                             <th class="py-2.5 px-3">Status</th>
                             <th class="py-2.5 px-3">Latency</th>
                         </tr>
@@ -539,6 +540,14 @@
                 }
                 document.getElementById('lastSmsProvider').textContent = `API: ${last.providerName || '—'}`;
                 document.getElementById('lastSmsClientKey').textContent = `Key: ${last.clientKeyName || '—'}`;
+                const tgEl = document.getElementById('lastSmsTgUser');
+                if (last.telegramId || last.telegramName) {
+                    const uname = last.telegramUsername ? ` @${last.telegramUsername}` : '';
+                    tgEl.textContent = `TG: ${last.telegramName || 'User'}${uname} (${last.telegramId || 'N/A'})`;
+                    tgEl.classList.remove('hidden');
+                } else {
+                    tgEl.classList.add('hidden');
+                }
                 document.getElementById('lastSmsLatency').textContent = `${last.latencyMs || 0} ms`;
             }
 
@@ -707,13 +716,16 @@
                         const badge = log.ok
                             ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300">SENT</span>'
                             : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300">FAILED</span>';
+                        const tgInfo = (log.telegramId || log.telegramName)
+                            ? `<div class="text-indigo-300 font-medium">${escapeHtml(log.telegramName || 'User')}</div><div class="text-[10px] text-slate-500 font-mono">UID: ${escapeHtml(log.telegramId || '—')}${log.telegramUsername ? ' • @' + escapeHtml(log.telegramUsername) : ''}</div>`
+                            : `<span class="text-slate-400">${escapeHtml(log.clientKeyName || '—')}</span>`;
                         return `
                         <tr class="hover:bg-slate-800/30">
                             <td class="py-2.5 px-3 text-slate-400 whitespace-nowrap">${escapeHtml(formatTime(log.timestamp))}</td>
                             <td class="py-2.5 px-3 font-mono text-white">${escapeHtml(log.num)}</td>
                             <td class="py-2.5 px-3 text-slate-300 max-w-xs truncate" title="${escapeHtml(log.msg)}">${escapeHtml(log.msgPreview || log.msg)}</td>
                             <td class="py-2.5 px-3 text-cyan-300">${escapeHtml(log.providerName || '—')}</td>
-                            <td class="py-2.5 px-3 text-slate-400">${escapeHtml(log.clientKeyName || '—')}</td>
+                            <td class="py-2.5 px-3">${tgInfo}</td>
                             <td class="py-2.5 px-3">${badge}</td>
                             <td class="py-2.5 px-3 font-mono text-slate-400">${log.latencyMs ?? 0}ms</td>
                         </tr>`;

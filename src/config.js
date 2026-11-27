@@ -219,6 +219,10 @@ export function getConfig(env = process.env) {
     const adminPassword = String(env.ADMIN_PASSWORD || '');
     const adminSessionSecret = String(env.ADMIN_SESSION_SECRET || '').trim();
     const masterApiKey = String(env.MASTER_API_KEY || '').trim();
+    const clientApiKeys = String(env.CLIENT_API_KEYS || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
     const dataDir =
         String(env.DATA_DIR || '').trim() ||
         String(env.RAILWAY_VOLUME_MOUNT_PATH || '').trim() ||
@@ -237,6 +241,7 @@ export function getConfig(env = process.env) {
         adminPassword,
         adminSessionSecret,
         masterApiKey,
+        clientApiKeys,
         dataDir,
         routingMode,
         deadFailureThreshold,

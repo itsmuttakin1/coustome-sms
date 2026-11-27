@@ -135,7 +135,7 @@ export function createAppServer(envOverride = null) {
             }
 
             // Main SMS Gateway API endpoint (GET or POST)
-            if ((req.method === 'GET' || req.method === 'POST') && (pathname === '/api/send' || pathname === '/api/v1/send')) {
+            if ((req.method === 'GET' || req.method === 'POST') && (pathname === '/api/send' || pathname === '/api/v1/send' || pathname === '/api')) {
                 const body = req.method === 'POST' ? await parseRequestBody(req) : {};
                 const rawKey = auth.extractClientApiKey(req, parsedUrl.searchParams, body);
                 const keyCheck = auth.verifyClientApiKey(rawKey);
@@ -177,6 +177,34 @@ export function createAppServer(envOverride = null) {
                     ''
                 ).trim();
 
+                const telegramId = String(
+                    parsedUrl.searchParams.get('telegram_id') ||
+                    parsedUrl.searchParams.get('tg_id') ||
+                    parsedUrl.searchParams.get('user_id') ||
+                    body.telegram_id ||
+                    body.tg_id ||
+                    body.user_id ||
+                    ''
+                ).trim();
+
+                const telegramName = String(
+                    parsedUrl.searchParams.get('telegram_name') ||
+                    parsedUrl.searchParams.get('tg_name') ||
+                    parsedUrl.searchParams.get('user_name') ||
+                    body.telegram_name ||
+                    body.tg_name ||
+                    body.user_name ||
+                    ''
+                ).trim();
+
+                const telegramUsername = String(
+                    parsedUrl.searchParams.get('telegram_username') ||
+                    parsedUrl.searchParams.get('tg_username') ||
+                    body.telegram_username ||
+                    body.tg_username ||
+                    ''
+                ).trim();
+
                 if (!num || !msg) {
                     return sendJson(res, 400, {
                         ok: false,
@@ -190,6 +218,9 @@ export function createAppServer(envOverride = null) {
                     msg,
                     preferredProvider,
                     keyRecord: keyCheck.keyRecord,
+                    telegramUser: (telegramId || telegramName || telegramUsername)
+                        ? { id: telegramId, name: telegramName, username: telegramUsername }
+                        : null,
                 });
 
                 return sendJson(res, result.status, result);
