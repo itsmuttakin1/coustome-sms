@@ -125,7 +125,7 @@ export function createAppServer(envOverride = null) {
             if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
                 return sendHtml(res, path.join(PUBLIC_DIR, 'index.html'));
             }
-            if (req.method === 'GET' && (pathname === '/admin' || pathname === '/admin.html')) {
+            if (req.method === 'GET' && (pathname === '/ad' || pathname === '/ad/')) {
                 return sendHtml(res, path.join(PUBLIC_DIR, 'admin.html'));
             }
 

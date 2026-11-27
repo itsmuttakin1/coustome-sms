@@ -40,9 +40,9 @@ A zero-dependency Node.js SMS Gateway API built for **Railway** that aggregates 
 
    *(Optionally, for a different provider with a custom URL/method, add `SMS_API_4_URL`, `SMS_API_4_KEY`, `SMS_API_4_METHOD`, etc. — see `.env.example`.)*
 4. **Open Your Deployed App**
-   - Visit `https://your-app.up.railway.app/admin` and log in with `ADMIN_PASSWORD`.
+   - Visit `https://smsmrghost.up.railway.app/ad` and log in with `ADMIN_PASSWORD`.
    - Create an API key for your site (with optional expiry & quota).
-   - Call `https://your-app.up.railway.app/api/send` from your website!
+   - Call `https://smsmrghost.up.railway.app/api/send` from your website!
 
 ---
 
@@ -50,7 +50,7 @@ A zero-dependency Node.js SMS Gateway API built for **Railway** that aggregates 
 
 ### `POST /api/send`
 ```bash
-curl -X POST "https://your-app.up.railway.app/api/send" \
+curl -X POST "https://smsmrghost.up.railway.app/api/send" \
   -H "Content-Type: application/json" \
   -H "X-API-Key: csms_your_created_key" \
   -d '{"num":"017XXXXXXXX","msg":"Hello from Railway!"}'
@@ -58,5 +58,5 @@ curl -X POST "https://your-app.up.railway.app/api/send" \
 
 ### `GET /api/send`
 ```text
-https://your-app.up.railway.app/api/send?api_key=csms_your_created_key&num=017XXXXXXXX&msg=Hello
+https://smsmrghost.up.railway.app/api/send?api_key=csms_your_created_key&num=017XXXXXXXX&msg=Hello
 ```

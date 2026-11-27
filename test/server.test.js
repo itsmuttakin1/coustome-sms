@@ -87,11 +87,19 @@ test('Multi-API failover, dead API detection, expiring keys, and live admin dash
         fs.rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    // 1. Public index & health should not expose upstream secret keys
+    // 1. Public index & health should not expose upstream secret keys or admin panel links
     const indexRes = await fetch(`${baseUrl}/`);
     assert.equal(indexRes.status, 200);
     const indexHtml = await indexRes.text();
     assert.ok(!indexHtml.includes('secret_primary_key_12345'));
+    assert.ok(!indexHtml.includes('/admin'));
+    assert.ok(!indexHtml.includes('Admin Panel'));
+
+    const oldAdminRes = await fetch(`${baseUrl}/admin`);
+    assert.equal(oldAdminRes.status, 404);
+
+    const newAdminRes = await fetch(`${baseUrl}/ad`);
+    assert.equal(newAdminRes.status, 200);
 
     const healthRes = await fetch(`${baseUrl}/api/health`);
     assert.equal(healthRes.status, 200);
